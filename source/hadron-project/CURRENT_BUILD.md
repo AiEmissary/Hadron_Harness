@@ -1,3 +1,9 @@
+# Animated 3D scenes — 29 November 2026
+
+3D animations requested in chat can now include more shapes, trees, houses, lamps, jointed walking/running characters with gestures, lighting presets with shadows and fog, and a moving camera (glide between shots, orbit, follow a character). Same preview, Record voice and Save MP4. See EDITABLE_ANIMATION.md. Reopen Hadron through the desktop shortcut after current work ends to load this build. The installer is unchanged.
+
+---
+
 # Local voice recording over animation — 29 November 2026
 
 The existing animation preview now has Record voice, a three-second countdown, recording while watching the scene, early Stop, playback and retakes. Save exports the voice inside the MP4. Takes stay on D: and are never sent to the providers or source backup. Related scene edits retain the take with a review notice when movement/timing changes. Cancellation, closing the preview and microphone errors preserve the earlier take. See VOICE_RECORDING.md for validation and limitations.

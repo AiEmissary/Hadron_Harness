@@ -53,7 +53,7 @@ export class WorkspaceRunner {
   const path=workspaceMessagePath({...chat,selectedId:parentId})
   const currentAnimation=path.flatMap(message=>message.role==='assistant'&&message.state==='completed'?animationBlocks(message.text):[]).at(-1)
   const baseContext=source?.role==='user'&&source.context?source.context:composeSharedContext([chat.instructions??'',WORKSPACE_VISUAL_INSTRUCTION].filter(Boolean).join('\n\n'),branch?searchable:chat.attachments??[])
-  const wantsAnimation=!!currentAnimation||/\b(?:animat\w*|video|clip|motion|3d|2d|walk\w*|bounc\w*|rotat\w*|spinn\w*)\b/i.test(text)
+  const wantsAnimation=!!currentAnimation||/\b(?:animat\w*|video|clip|motion|3d|2d|walk\w*|bounc\w*|rotat\w*|spinn\w*|camera|orbit\w*)\b/i.test(text)
   const context=wantsAnimation?withSharedInstructions(baseContext,WORKSPACE_ANIMATION_INSTRUCTION,WORKSPACE_ANIMATION_INSTRUCTION):baseContext
   // An alternative question is a sibling of the original, not a repeated follow-up beneath it.
   const id=this.deps.id(),answerId=this.deps.id(),question:WorkspaceMessage={id:this.deps.id(),parentId,role:'user',text,state:'completed',...(context?{context}:{})}

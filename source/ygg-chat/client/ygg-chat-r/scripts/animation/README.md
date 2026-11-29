@@ -29,7 +29,7 @@ Dependencies/browser: `D:\Hadron-Video\runtime\animation`; scenes: `D:\Hadron-Vi
 
 ## Editing and rendering
 
-`examples/scenes.mjs` illustrates scene JSON and object-level edits. Validated data supports 2D rectangles, circles, labels, shops and simple characters; 3D boxes, spheres and simple figures; numerical keyframe tracks; and a fixed 3D camera. Maximum duration is 30 seconds, dimensions are even and between 240 and 1920, and supported frame rates are 24, 25, 30 and 60. The tested exports are 960×540, 30 fps, 4–6 seconds. A 30-second export is not yet benchmarked.
+`examples/scenes.mjs` illustrates scene JSON and object-level edits. Validated data supports 2D rectangles, circles, labels, shops and simple characters; numerical keyframe tracks; and 3D scenes with boxes, spheres, cylinders, cones, tori, ground planes, trees, houses, glowing lamps and jointed characters (walk/run cycles with knees and elbows, wave/jump/nod/clap gestures, clothing and skin colours, turning to face their path), material finishes, day/sunset/night/studio lighting with shadows and fog, and a moving camera (keyframed shots, orbit, follow an object). `examples/scenes.mjs` includes `parkStroll` and `playground` 3D samples. Maximum duration is 30 seconds, dimensions are even and between 240 and 1920, and supported frame rates are 24, 25, 30 and 60. The tested exports are 960×540, 30 fps, 4–6 seconds. A 30-second export is not yet benchmarked.
 
 ```powershell
 node scripts/scene-command.mjs create MY_PROJECT MY_CHAT scene.json

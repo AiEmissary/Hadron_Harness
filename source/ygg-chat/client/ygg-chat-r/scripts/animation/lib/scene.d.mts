@@ -4,3 +4,10 @@ export function sampleTrack(keys: Array<{at:number;value:number;ease?:string}>, 
 export function pose(node: Record<string,unknown>, time:number): Record<string,unknown>;
 export function walkPhase(node: Record<string,unknown>, time:number): {swing:number;bob:number};
 export const MAX_SCENE_BYTES: number;
+export function walkRig(node: Record<string,unknown>, time:number): {bob:number;thigh:number[];knee:number[];shoulder:number[];elbow:number[];sway:number;lean:number};
+export function actionState(node: Record<string,unknown>, time:number): Record<string,{env:number;progress:number;elapsed:number}>;
+export function pathHeading(node: Record<string,unknown>, time:number, seconds:number): number;
+export function cameraAt(scene: unknown, time:number): {position:number[];target:number[];fov:number};
+export const KINDS_3D: Set<string>;
+export const ACTIONS: string[];
+export const LIGHTING: string[];

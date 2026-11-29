@@ -27,3 +27,43 @@ export const spatial = {
     {id: 'orb', kind: 'sphere', x: 1.2, y: .5, z: 0, width: 1.15, color: '#e58d66', tracks: {y: [{at: 0, value: .5}, {at: 1, value: 1.5, ease: 'smooth'}, {at: 2, value: .5, ease: 'smooth'}, {at: 3, value: 1.5, ease: 'smooth'}, {at: 4, value: .5, ease: 'smooth'}]}}
   ]
 };
+export const parkStroll = {
+  version: 1, title: 'Evening stroll in the park', dimension: '3d', width: 960, height: 540, fps: 30, seconds: 8, background: '#f3c7a6',
+  lighting: {preset: 'sunset', shadows: true, fog: true},
+  camera: {position: [9, 5, 11], target: [0, 1, 0], fov: 40, keys: [
+    {at: 0, position: [9, 5, 11], target: [0, 1, 0]},
+    {at: 4, position: [5, 2.6, 6], target: [0, 1.2, 0], ease: 'smooth'},
+    {at: 8, position: [-6, 3.2, 7], target: [0, 1.1, -1], ease: 'smooth'}
+  ]},
+  nodes: [
+    {id: 'ground', kind: 'plane', width: 60, depth: 60, color: '#86a36a'},
+    {id: 'path', kind: 'box', y: .01, width: 2, height: .02, depth: 22, color: '#d9c7a3'},
+    {id: 'house', kind: 'house', x: -5, z: -6, width: 4, height: 2.6, rotation: 25, color: '#f3e5cc', accent: '#a9493a'},
+    {id: 'tree-1', kind: 'tree', x: 3.5, z: -3, height: 3.6},
+    {id: 'tree-2', kind: 'tree', x: -3, z: 3, height: 2.8, color: '#4f9a5a'},
+    {id: 'bench', kind: 'box', x: 2.2, y: .25, z: 2, width: 1.6, height: .5, depth: .5, rotation: 90, color: '#8a5a3b'},
+    {id: 'lamp-post', kind: 'cylinder', x: 1.4, y: 1.4, z: -1, width: .08, height: 2.8, color: '#30343c', finish: 'metal'},
+    {id: 'lamp', kind: 'light', x: 1.4, y: 2.9, z: -1, color: '#ffd27a', intensity: 0, tracks: {intensity: [{at: 0, value: 0}, {at: 3, value: 0}, {at: 4, value: 4, ease: 'smooth'}, {at: 8, value: 4}]}},
+    {id: 'ball', kind: 'sphere', x: -1.5, y: .2, z: 1.5, width: .4, color: '#e04f5f', finish: 'shiny'},
+    {id: 'ana', kind: 'character', x: 0, z: 6, color: '#3575b9', accent: '#2f3a4f', skin: '#c98d62', facePath: true,
+      walk: {start: 0, end: 5, cyclesPerSecond: 1.1},
+      tracks: {z: [{at: 0, value: 6}, {at: 5, value: -.5, ease: 'smooth'}, {at: 8, value: -.5}]},
+      actions: [{type: 'wave', start: 5.3, end: 7.5}]},
+    {id: 'ben', kind: 'character', x: -2.6, z: -1.2, rotation: 60, color: '#e58d66', accent: '#4a4038',
+      actions: [{type: 'nod', start: 5.6, end: 6.6}, {type: 'jump', start: 6.8, end: 7.6}]}
+  ]
+};
+export const playground = {
+  version: 1, title: 'Race around the playground', dimension: '3d', width: 960, height: 540, fps: 30, seconds: 6, background: '#bfe0f5',
+  lighting: {preset: 'day'},
+  camera: {position: [0, 2.5, 7], target: [0, 1, 0], fov: 45, follow: 'runner'},
+  nodes: [
+    {id: 'ground', kind: 'plane', width: 50, color: '#9cc47a'},
+    {id: 'ring', kind: 'torus', x: 3, y: 1.2, z: -3, width: 1.6, rotationX: 90, color: '#f2b134', finish: 'shiny', tracks: {rotation: [{at: 0, value: 0}, {at: 6, value: 360}]}},
+    {id: 'cone', kind: 'cone', x: -3, y: .6, z: -4, width: .8, height: 1.2, color: '#e5745c'},
+    {id: 'drum', kind: 'cylinder', x: 5, y: .5, z: 2, width: 1, height: 1, color: '#3575b9', finish: 'metal'},
+    {id: 'gem', kind: 'sphere', x: -5, y: 1, z: 1, width: .6, color: '#57d1c9', finish: 'glow'},
+    {id: 'runner', kind: 'character', x: -6, z: 0, color: '#d94f4f', accent: '#2d2d3a', facePath: true, walk: {start: 0, end: 4, cyclesPerSecond: 2.2, style: 'run'},
+      tracks: {x: [{at: 0, value: -6}, {at: 4, value: 6, ease: 'smooth'}, {at: 6, value: 6}]}, actions: [{type: 'clap', start: 4.3, end: 6}]}
+  ]
+};

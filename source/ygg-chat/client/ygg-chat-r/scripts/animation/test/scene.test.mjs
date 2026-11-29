@@ -45,3 +45,41 @@ test('immutable branches reload and cannot read another chat or project', async 
     assert.equal((await store.load(scope, sibling.id)).scene.nodes.find(n => n.id === 'moving-dot').color, '#e58d66');
   } finally {await fs.rm(root, {recursive: true, force: true});}
 });
+import {cameraAt, walkRig, actionState, pathHeading} from '../lib/scene.mjs';
+import {parkStroll} from '../examples/scenes.mjs';
+test('3D vocabulary: new shapes, lighting, gestures and moving camera validate', () => {
+  assert.doesNotThrow(() => validateScene(parkStroll));
+  const bad = [
+    {...parkStroll, lighting: {preset: 'disco'}},
+    {...parkStroll, camera: {...parkStroll.camera, follow: 'nobody'}},
+    {...parkStroll, camera: {...parkStroll.camera, keys: [{at: 2, position: [1, 1, 1], target: [0, 0, 0]}, {at: 1, position: [1, 1, 1], target: [0, 0, 0]}]}},
+    {...parkStroll, camera: {...parkStroll.camera, keys: [{at: 0, position: [1, 1, 1], target: [1, 1, 1]}, {at: 1, position: [2, 1, 1], target: [0, 0, 0]}]}},
+    {...parkStroll, nodes: [{id: 'a', kind: 'box', actions: [{type: 'wave', start: 0, end: 1}]}]},
+    {...parkStroll, nodes: [{id: 'a', kind: 'character', actions: [{type: 'moonwalk', start: 0, end: 1}]}]},
+    {...parkStroll, nodes: [{id: 'a', kind: 'box', finish: 'chrome'}]},
+    {...diagram, lighting: {preset: 'day'}},
+    {...diagram, nodes: [{id: 'tree', kind: 'tree'}]}
+  ];
+  for (const scene of bad) assert.throws(() => validateScene(scene));
+  assert.doesNotThrow(() => validateScene(spatial));
+});
+test('camera keys, orbit and follow are deterministic', () => {
+  const scene = validateScene(parkStroll);
+  assert.deepEqual(cameraAt(scene, 0).position, [9, 5, 11]);
+  assert.deepEqual(cameraAt(scene, 4).position, [5, 2.6, 6]);
+  const mid = cameraAt(scene, 6).position; assert.ok(mid[0] < 5 && mid[0] > -6);
+  const orbit = {...spatial, camera: {position: [0, 2, 10], target: [0, 0, 0], orbit: {start: 0, end: 4, degrees: 90}}};
+  const quarter = cameraAt(validateScene(orbit), 4).position;
+  assert.ok(Math.abs(quarter[0] - 10) < 1e-9 && Math.abs(quarter[2]) < 1e-9 && quarter[1] === 2);
+  const follow = {...parkStroll, camera: {position: [0, 2, 5], target: [0, 1, 0], follow: 'ana'}};
+  assert.deepEqual(cameraAt(validateScene(follow), 0), {position: [0, 2, 11], target: [0, 1, 6], fov: 40});
+});
+test('walking and gestures move limbs only while active; characters face their path', () => {
+  const ana = parkStroll.nodes.find(n => n.id === 'ana');
+  assert.deepEqual(walkRig(ana, 6).thigh, [0, 0]);
+  const stride = walkRig(ana, 1.2); assert.ok(Math.abs(stride.thigh[0]) > .1 && Math.sign(stride.thigh[0]) !== Math.sign(stride.thigh[1]));
+  assert.ok(walkRig({...ana, walk: {...ana.walk, style: 'run'}}, 1.2).lean > stride.lean);
+  assert.equal(actionState(ana, 4).wave, undefined); assert.ok(actionState(ana, 6.4).wave.env > .99);
+  assert.ok(Math.abs(Math.abs(pathHeading(ana, 2, 8)) - 180) < 1, 'walking toward -Z faces 180 degrees');
+  assert.ok(Math.abs(Math.abs(pathHeading(ana, 7, 8)) - 180) < 1, 'keeps the last direction after stopping');
+});
