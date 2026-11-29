@@ -1,0 +1,219 @@
+{
+  "models": [
+    {
+      "repo": "hunyuanvideo-community/HunyuanVideo",
+      "revision": "e8c2aaa66fe3742a32c11a6766aecbf07c56e773",
+      "license": null,
+      "files": [
+        {
+          "rfilename": "text_encoder/config.json",
+          "blobId": "f5f2205251eb0b863c5b0f9a60cd9fad069c5872",
+          "size": 766
+        },
+        {
+          "rfilename": "text_encoder/model-00001-of-00004.safetensors",
+          "blobId": "adebc12efa42dfa3d419a0201e4e19716d536e56",
+          "size": 4977222384,
+          "lfs": {
+            "sha256": "f5ad57d3eda300a3195bc9c0bb36ab76ebe88831f128e9851e63440aff4a6741",
+            "size": 4977222384,
+            "pointerSize": 135
+          }
+        },
+        {
+          "rfilename": "text_encoder/model-00002-of-00004.safetensors",
+          "blobId": "f8c87454260cd04dcf44ddc9fde5db5a87f5303a",
+          "size": 4999801992,
+          "lfs": {
+            "sha256": "54accb98811931fca7598da4f7239b03b912eaa2bd5fe639f2da00923374f4a0",
+            "size": 4999801992,
+            "pointerSize": 135
+          }
+        },
+        {
+          "rfilename": "text_encoder/model-00003-of-00004.safetensors",
+          "blobId": "aedf31b424b7367ac35714b8b961f1b3a408d82c",
+          "size": 4915915480,
+          "lfs": {
+            "sha256": "d67c77f57cab4c9bf7f4420c256aed684c8ac7b49c6ab72cff9924e9513db9f1",
+            "size": 4915915480,
+            "pointerSize": 135
+          }
+        },
+        {
+          "rfilename": "text_encoder/model-00004-of-00004.safetensors",
+          "blobId": "0a49d481aa4e1a8cf987f4625066ea5be069e057",
+          "size": 117465520,
+          "lfs": {
+            "sha256": "c93f133c65ab1aeaa9ed1e998901a306636375b2f57fa53cd279241147a9a0e9",
+            "size": 117465520,
+            "pointerSize": 134
+          }
+        },
+        {
+          "rfilename": "text_encoder/model.safetensors.index.json",
+          "blobId": "b6e7a9e010002205834fd4f2808ca042bad4a246",
+          "size": 22152
+        },
+        {
+          "rfilename": "text_encoder_2/config.json",
+          "blobId": "715167338723844a8b46281e6dedaf9e2000f771",
+          "size": 646
+        },
+        {
+          "rfilename": "text_encoder_2/model.safetensors",
+          "blobId": "e224fcda070dc105fd83c64ed2074f47a1b0ff7b",
+          "size": 246144152,
+          "lfs": {
+            "sha256": "660c6f5b1abae9dc498ac2d21e1347d2abdb0cf6c0c0c8576cd796491d9a6cdd",
+            "size": 246144152,
+            "pointerSize": 134
+          }
+        },
+        {
+          "rfilename": "tokenizer/special_tokens_map.json",
+          "blobId": "7c6fa7065265909bd500cafb38cc939b81b1b018",
+          "size": 577
+        },
+        {
+          "rfilename": "tokenizer/tokenizer.json",
+          "blobId": "b1099b4b107cba42aa962f7f40693409b3d6add2",
+          "size": 17210098,
+          "lfs": {
+            "sha256": "d2c593db4aa75b17a42c1f74d7cc38e257eaeed222e6a52674c65544165dcbaa",
+            "size": 17210098,
+            "pointerSize": 133
+          }
+        },
+        {
+          "rfilename": "tokenizer/tokenizer_config.json",
+          "blobId": "747d2159aaebc628e8105b91c2ab77d50a289f17",
+          "size": 51729
+        },
+        {
+          "rfilename": "tokenizer_2/merges.txt",
+          "blobId": "76e821f1b6f0a9709293c3b6b51ed90980b3166b",
+          "size": 524619
+        },
+        {
+          "rfilename": "tokenizer_2/special_tokens_map.json",
+          "blobId": "cf0682d6de72c1547f41b4f6d7c59f62deffef94",
+          "size": 588
+        },
+        {
+          "rfilename": "tokenizer_2/tokenizer_config.json",
+          "blobId": "22f91ac3aeb401be0a10d294e00bb1d6293bc4c5",
+          "size": 736
+        },
+        {
+          "rfilename": "tokenizer_2/vocab.json",
+          "blobId": "469be27c5c010538f845f518c4f5e8574c78f7c8",
+          "size": 1059962
+        },
+        {
+          "rfilename": "vae/config.json",
+          "blobId": "b70acd51d20aeee27af7a81cea7d68f5288b8f4b",
+          "size": 718
+        },
+        {
+          "rfilename": "vae/diffusion_pytorch_model.safetensors",
+          "blobId": "d97994b0af66370e1e47bcdbc6901bcbd2e08db3",
+          "size": 985943868,
+          "lfs": {
+            "sha256": "7c68a6295f9034a88225fbafb1f3258291a08d57a1fdb938233fa57b1b8f4883",
+            "size": 985943868,
+            "pointerSize": 134
+          }
+        }
+      ],
+      "bytes": 16261365987
+    },
+    {
+      "repo": "lllyasviel/flux_redux_bfl",
+      "revision": "45b801affc54ff2af4e5daf1b282e0921901db87",
+      "license": null,
+      "files": [
+        {
+          "rfilename": "feature_extractor/preprocessor_config.json",
+          "blobId": "0c32f3fbba3be05b4cb9f590c2a9e5e38f58b0ea",
+          "size": 394
+        },
+        {
+          "rfilename": "image_encoder/config.json",
+          "blobId": "7eb7dd280c41ef511994bfe7e9272c6204e3db67",
+          "size": 585
+        },
+        {
+          "rfilename": "image_encoder/model.safetensors",
+          "blobId": "7ce21b69d461f2b93261cb24dce9013a619ac6ca",
+          "size": 856506120,
+          "lfs": {
+            "sha256": "d769e3a32a6a9bac72d4d93b989e44491f71b50f02bfa14cd9187758d4a68ff1",
+            "size": 856506120,
+            "pointerSize": 134
+          }
+        }
+      ],
+      "bytes": 856507099
+    },
+    {
+      "repo": "lllyasviel/FramePackI2V_HY",
+      "revision": "86cef4396041b6002c957852daac4c91aaa47c79",
+      "license": null,
+      "files": [
+        {
+          "rfilename": ".gitattributes",
+          "blobId": "a6344aac8c09253b3b630fb776ae94478aa0275b",
+          "size": 1519
+        },
+        {
+          "rfilename": "README.md",
+          "blobId": "083f984ef78a7fd9a1b052286db829638ff33413",
+          "size": 90
+        },
+        {
+          "rfilename": "config.json",
+          "blobId": "844039fbfc65b3b0dae43292098b0edd08f6e587",
+          "size": 658
+        },
+        {
+          "rfilename": "diffusion_pytorch_model-00001-of-00003.safetensors",
+          "blobId": "50f5262db09b2d46b349b6ab0ba8dbc30e52ba87",
+          "size": 9972080992,
+          "lfs": {
+            "sha256": "500e9aee172a1065b1807f3850c040fec88d6ab8aefeb15e601e23d8b936a441",
+            "size": 9972080992,
+            "pointerSize": 135
+          }
+        },
+        {
+          "rfilename": "diffusion_pytorch_model-00002-of-00003.safetensors",
+          "blobId": "decb462fe3973ee4b2bca7e6200633ef85c1e049",
+          "size": 9987115584,
+          "lfs": {
+            "sha256": "c142e6953620890e7e855854b5fb0fda144608a24478cf7d41507b869ce3d723",
+            "size": 9987115584,
+            "pointerSize": 135
+          }
+        },
+        {
+          "rfilename": "diffusion_pytorch_model-00003-of-00003.safetensors",
+          "blobId": "49c3acdb8983ea6393913f02ac8af3d056c651e7",
+          "size": 5789584816,
+          "lfs": {
+            "sha256": "ece170207d3d1a6f05af5f12eaf1662c87d4384920f3f618ec462194046d1e19",
+            "size": 5789584816,
+            "pointerSize": 135
+          }
+        },
+        {
+          "rfilename": "diffusion_pytorch_model.safetensors.index.json",
+          "blobId": "84a6a8e83fec2649f39443780a188a4bce2c469b",
+          "size": 134006
+        }
+      ],
+      "bytes": 25748917665
+    }
+  ],
+  "totalBytes": 42866790751
+}
