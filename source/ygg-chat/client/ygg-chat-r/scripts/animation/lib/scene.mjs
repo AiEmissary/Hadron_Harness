@@ -56,7 +56,7 @@ export function validateScene(input) {
   const ids = new Set();
   for (const node of input.nodes) {
     object(node, ['id', 'kind', ...NODE_FIELDS], 'Object');
-    check(typeof node.id === 'string' && /^[a-z][a-z0-9-]{0,47}$/.test(node.id) && !ids.has(node.id), 'Object IDs must be unique simple names'); ids.add(node.id);
+    check(typeof node.id === 'string' && /^[A-Za-z][A-Za-z0-9_-]{0,47}$/.test(node.id) && !ids.has(node.id), 'Object IDs must be unique names of letters, digits, - or _ (up to 48)'); ids.add(node.id);
     check(kinds.has(node.kind), 'Unsupported object kind');
     check(input.dimension === '3d' ? KINDS_3D.has(node.kind) : !KINDS_3D.has(node.kind) || node.kind === 'character', 'Object does not match scene dimension');
     for (const key of ['x', 'y', 'z', 'rotation', 'rotationX', 'rotationZ']) if (node[key] !== undefined) number(node[key], -10000, 10000, key);

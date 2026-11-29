@@ -83,3 +83,8 @@ test('walking and gestures move limbs only while active; characters face their p
   assert.ok(Math.abs(Math.abs(pathHeading(ana, 2, 8)) - 180) < 1, 'walking toward -Z faces 180 degrees');
   assert.ok(Math.abs(Math.abs(pathHeading(ana, 7, 8)) - 180) < 1, 'keeps the last direction after stopping');
 });
+test('object IDs may use capitals and underscores but stay simple and unique', () => {
+  for (const id of ['dragonBody', 'peak_left', 'Tree2']) assert.doesNotThrow(() => validateScene({...spatial, nodes: [{id, kind: 'box'}]}));
+  for (const id of ['2tree', 'has space', 'a/b', '', 'x'.repeat(49)]) assert.throws(() => validateScene({...spatial, nodes: [{id, kind: 'box'}]}));
+  assert.throws(() => validateScene({...spatial, nodes: [{id: 'a', kind: 'box'}, {id: 'a', kind: 'sphere'}]}));
+});

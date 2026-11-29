@@ -1435,7 +1435,7 @@
     "source/ygg-chat/client/ygg-chat-r/scripts/animation/index.html": "79c39b30066caed5bccf4211a347c053eafc7ed62f18c612bfd8ec48fc960dbd",
     "source/ygg-chat/client/ygg-chat-r/scripts/animation/lib/paths.mjs": "58427fa9381bf04821a0ab6a75aa017caf12e744a312fd72260606bf1ab3924a",
     "source/ygg-chat/client/ygg-chat-r/scripts/animation/lib/scene.d.mts": "5ea9282563137aea41d20eba00dc148e79ee39b376b18a882ef50ad8cde63384",
-    "source/ygg-chat/client/ygg-chat-r/scripts/animation/lib/scene.mjs": "63ce1dcd3a2d77f731bd11665c19247c753a99e494f0a6b0d0bb89d1db8acbbc",
+    "source/ygg-chat/client/ygg-chat-r/scripts/animation/lib/scene.mjs": "501bfb4740797b00b4b490c8dc45489d9ad10566b5f6d443c678661613b6299f",
     "source/ygg-chat/client/ygg-chat-r/scripts/animation/lib/store.mjs": "442481ef8430282422aefb1d3ebea248e57bb244cfa9097398fb1bad9a77953d",
     "source/ygg-chat/client/ygg-chat-r/scripts/animation/lib/voice-files.mjs": "3c232a4c264cfefbfcfcec45a460a37f089f1a3bdb6891c3837c8782c098a439",
     "source/ygg-chat/client/ygg-chat-r/scripts/animation/lib/voice.d.mts": "80c0a19f5c225526bfd9b3b9fb04cc4132feb9f7250d7d231c3dd02815905d1a",
@@ -1455,7 +1455,7 @@
     "source/ygg-chat/client/ygg-chat-r/scripts/animation/src/render-entry.jsx": "69bfdee97f29e5b68693edf476d1ac5b1a7710bfd8727da54f8c8b615b737d23",
     "source/ygg-chat/client/ygg-chat-r/scripts/animation/src/style.css": "a5274a7314f19b2473c3ff4fd2143528eb614f79d65a0c4a70905e42079e24f3",
     "source/ygg-chat/client/ygg-chat-r/scripts/animation/test/failure.test.mjs": "37f00a1bc750ad92447a99173d5c7ea58fab2d7e8d35eb499c27fcf7908bd6af",
-    "source/ygg-chat/client/ygg-chat-r/scripts/animation/test/scene.test.mjs": "872bf353988f75bb39c9e7a5f8aa1214aced751b17d80f7d4beb199ce234236d",
+    "source/ygg-chat/client/ygg-chat-r/scripts/animation/test/scene.test.mjs": "ad734a9a54eff1d9cf3824d1d61efcbeb76a6b400c4506ae85f3688e428433f8",
     "source/ygg-chat/client/ygg-chat-r/scripts/animation/test/voice.test.mjs": "bd33cc0ce569a76f138bdd3947ed96a05dda104eb34b9aa73d1022a1f49f0c05",
     "source/ygg-chat/client/ygg-chat-r/scripts/animation/vite.config.mjs": "dd74b6bb40bbade8c3dc6b6db385980c0b2a297c85063a7acd0685018b0618c3",
     "source/ygg-chat/client/ygg-chat-r/scripts/build-electron.mjs": "e3fd0ec2ff48684a59d154fcae4080a544a20e8ddf73b7463ebf0ae3cdf588ce",
@@ -2900,6 +2900,6 @@
   },
   "product": "Hadron Harness",
   "scope": "Committed application sources and build materials; local account settings and personal data excluded",
-  "sourceRevision": "9e401805f49cd3738eda8fa4145642d8ab9233cc",
+  "sourceRevision": "b310fccd02a0eb1f5269a13a54df607901a8f72e",
   "version": "6.0.9"
 }
