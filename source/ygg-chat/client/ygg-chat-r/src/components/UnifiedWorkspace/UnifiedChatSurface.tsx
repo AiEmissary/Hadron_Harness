@@ -10,6 +10,7 @@ import {WorkspaceMenu,type WorkspaceMenuProps} from './WorkspaceMenu'
 import './unifiedWorkspace.css'
 import {workspaceVisuals,workspaceVisualText} from '../../features/collaboration/workspaceVisuals'
 import {WorkspaceVisualPreview} from './WorkspaceVisualPreview'
+import {ANIMATION_CHECK_PREFIX} from '../../../../../shared/hadronAnimation'
 
 export type MessageAction='copy'|'edit'|'branch'|'delete'|'copy-to'|'move-to'|'copy-new'|'move-new'|'note'|'info'
 export type MessageExcerpts=Record<string,{start:number;end:number;text:string}>
@@ -17,6 +18,8 @@ export interface UnifiedChatSurfaceProps {
  chat:WorkspaceChat;providers:ReadonlyArray<ParticipantOption>;connections?:ReactNode;help:ReactNode;reasoningControl?:ReactNode;
  error?:string;canSend:boolean;canBranch?:boolean;selectedIds?:ReadonlySet<string>;
  onBranch?(messageId:string,text:string):Promise<boolean>;
+ /** Present only when the chat is idle with a connected agent: sends a rendered animation check beneath an answer. */
+ onCheckAnimation?(messageId:string,text:string,image:import('../../../../../shared/hadronImages').HadronImage):Promise<boolean>;
  onDraft(text:string):void;onSend():void;onStop():void;
  onConfigure:WorkspaceMenuProps['onConfigure'];onFile():void;onFolder(mode?:'add'|'replace'):void;onRemoveFolder?(index?:number):void;
  onRemoveFile?(id:string):void;onLatest(id?:string):void;
@@ -28,7 +31,7 @@ const colorAt=(index:number)=>['#2869e6','#268ed9','#12aab0','#56ad59','#c1b929'
 export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
  const {chat,providers,connections,help,reasoningControl,error,canSend,onDraft,onSend,onStop,onConfigure,onFile,onFolder,onSelect,onMessageAction,onScroll}=props
  const [menu,setMenu]=useState(false),[attachments,setAttachments]=useState(false),[more,setMore]=useState<string|null>(null)
- const [visualMessage,setVisualMessage]=useState<string|null>(null)
+ const [visualMessage,setVisualMessage]=useState<string|null>(null),[freshVisual,setFreshVisual]=useState<string|null>(null)
  const visibleVisuals=workspaceVisuals(chat.messages.find(message=>message.id===visualMessage)?.text??'')
  useEffect(()=>setVisualMessage(null),[chat.id])
  const previousVisualReplies=useRef({chatId:chat.id,completed:new Set(chat.messages.filter(message=>message.state==='completed').map(message=>message.id))})
@@ -38,7 +41,13 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
   // Opening saved history never opens an older picture automatically.
   if(previous.chatId===chat.id){
    const updated=chat.messages.filter(message=>message.role==='assistant'&&message.state==='completed'&&!previous.completed.has(message.id)).at(-1)
-   if(updated)setVisualMessage(workspaceVisuals(updated.text).length>0?updated.id:null)
+   if(updated){
+    const visual=workspaceVisuals(updated.text).length>0
+    setVisualMessage(visual?updated.id:null)
+    // Only a fresh answer to the user's own request is checked automatically; a reply to a check never is.
+    const question=chat.messages.find(message=>message.id===updated.parentId)
+    setFreshVisual(visual&&!question?.text.startsWith(ANIMATION_CHECK_PREFIX)?updated.id:null)
+   }
   }
   previousVisualReplies.current={chatId:chat.id,completed:new Set(chat.messages.filter(message=>message.state==='completed').map(message=>message.id))}
  },[chat.id,chat.messages])
@@ -230,7 +239,8 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
    </div>
   </section>
   <section className='hadron-v2-tree' aria-label='Conversation tree'>
-   {visibleVisuals.length>0&&<WorkspaceVisualPreview visuals={visibleVisuals} chatId={chat.id} messageId={visualMessage!} onClose={()=>setVisualMessage(null)}/>}
+   {visibleVisuals.length>0&&<WorkspaceVisualPreview visuals={visibleVisuals} chatId={chat.id} messageId={visualMessage!} onClose={()=>setVisualMessage(null)}
+    autoCheck={freshVisual===visualMessage} onCheck={props.onCheckAnimation&&visualMessage?(text,image)=>props.onCheckAnimation!(visualMessage,text,image):undefined}/>}
    {!!chat.messages.length&&<div className='hadron-v2-tree-controls' aria-label='Tree zoom'><button aria-label='Zoom tree out' title='Zoom out' onClick={()=>zoomTree(treeZoom/1.2)}>−</button><button aria-label='Reset tree view' title='Reset zoom and position' onClick={()=>{setTreeZoom(1);moveTreeTo({x:0,y:0})}}>{Math.round(treeZoom*100)}%</button><button aria-label='Zoom tree in' title='Zoom in' onClick={()=>zoomTree(treeZoom*1.2)}>+</button></div>}
    <input className='hadron-v2-search' aria-label='Search messages' placeholder='Search messages' value={search} onChange={event=>setSearch(event.target.value)} onKeyDown={event=>{
     if(event.key!=='Enter'||!search.trim())return

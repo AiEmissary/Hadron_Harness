@@ -255,3 +255,16 @@ it('saves the quota reason on an empty failed reply so reopening does not leave 
  f.emit({text:'',state:'failed',error:'Claude usage allowance reached. Resets 1:10am (Europe/London).'})
  expect(f.state().chats.a.messages.at(-1)).toMatchObject({state:'failed',text:'Not finished — Claude usage allowance reached. Resets 1:10am (Europe/London).'})
 })
+it('sends an animation self-check beneath the answer with its picture and scene, leaving the draft and attachments untouched',async()=>{
+ const f=fixture();f.deps.dispatch({type:'draft',chatId:'a',text:'Create an animation'})
+ await f.runner.send();f.emit({text:fixtureAnimationReply,state:'completed'});const answer=f.state().chats.a.selectedId!
+ f.deps.dispatch({type:'draft',chatId:'a',text:'My unsent idea'})
+ await f.runner.send(undefined,{chatId:'a',parentId:answer,text:'Hadron animation check: look at these frames',images:[fixtureImage]})
+ expect(f.request().question.parentId).toBe(answer);expect(f.request().question.text).toContain('Hadron animation check')
+ expect(f.request().question.images?.map(image=>image.id)).toEqual([fixtureImage.id])
+ expect(f.request().question.context).toContain(WORKSPACE_ANIMATION_INSTRUCTION)
+ expect(f.request().documents?.some(item=>item.name===ANIMATION_DOCUMENT_NAME)).toBe(true)
+ expect(f.state().chats.a.draft).toBe('My unsent idea')
+ f.emit({text:'It looks right.',state:'completed'})
+ await expect(f.runner.send(undefined,{chatId:'a',parentId:'missing',text:'Hadron animation check',images:[fixtureImage]})).rejects.toThrow('no longer available')
+})

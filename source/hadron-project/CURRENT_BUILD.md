@@ -1,3 +1,9 @@
+# Better 3D picture quality and AI self-check — 29 November 2026
+
+3D animations can have a real sky with clouds (or stars), glow, soft shadows, contact shadows, a blurred background or a cartoon look, and grass, stone, wood, water and other surfaces. The animation preview's Check with AI shows the agent four rendered moments so it can fix visible mistakes; Auto-check does this once after each new animation and can be switched off. See EDITABLE_ANIMATION.md. Reopen Hadron through the desktop shortcut to load this build. The installer is unchanged.
+
+---
+
 # 3D models, paths and effects — 29 November 2026
 
 Animations can now use 51 free (CC0) 3D models — people, a dragon, animals, sea life, trees, buildings, a castle, vehicles — with their own movements (walk, run, wave, gallop, fly, swim…), smooth paths and circles, and fire, smoke, sparkles, splashes, rain and snow. See EDITABLE_ANIMATION.md. Reopen Hadron through the desktop shortcut to load this build. The installer is unchanged.

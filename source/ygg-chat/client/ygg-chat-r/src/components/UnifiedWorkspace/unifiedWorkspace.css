@@ -115,3 +115,4 @@ body.hadron-app .hadron-desktop-workspace .hadron-v2-tree-node:not(:disabled):no
 .hadron-v2-attachment-menu{max-height:min(65vh,420px);max-width:min(560px,85vw);overflow:auto}.hadron-v2-attachment-menu button{overflow-wrap:anywhere}
 .hadron-v2-animation{flex:1;width:100%;min-height:180px;border:0;background:var(--hp-soft,#edf2f7)}
 .hadron-v2-voice-recording{color:#a93d3d;font-weight:600}
+.hadron-v2-auto-check{display:inline-flex;align-items:center;gap:5px;font-size:13px;cursor:pointer;user-select:none;padding:0 4px}

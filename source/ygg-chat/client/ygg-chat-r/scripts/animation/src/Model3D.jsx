@@ -1,12 +1,13 @@
 import React, {useLayoutEffect, useMemo} from 'react';
 import {useLoader} from '@react-three/fiber';
-import {AnimationMixer, Box3, DoubleSide, LoopOnce, LoopRepeat, Vector3} from 'three';
+import {AnimationMixer, Box3, DoubleSide, LoopOnce, LoopRepeat, MeshToonMaterial, Vector3} from 'three';
+import {useLook, toonGradient} from './Look3D.jsx';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {clone as cloneSkinned} from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {MODELS, ONE_SHOT, modelClips} from '../lib/scene.mjs';
 
 /** Normalises a model so its longest side matches the catalogue size, centred on x/z and standing on y = 0. */
-function useFitted(gltf, size) {
+function useFitted(gltf, size, toon) {
   return useMemo(() => {
     const object = cloneSkinned(gltf.scene);
     object.updateMatrixWorld(true);
@@ -22,18 +23,21 @@ function useFitted(gltf, size) {
         // Foliage is drawn as alpha-blended cards; cut-out rendering avoids sorting holes and shows both faces.
         if (copy.transparent && copy.map) { copy.transparent = false; copy.alphaTest = .45; copy.side = DoubleSide; copy.depthWrite = true; }
         copy.userData.baseTransparent = copy.transparent;
-        return copy;
+        if (!toon) return copy;
+        const cartoon = new MeshToonMaterial({color: copy.color, map: copy.map, gradientMap: toonGradient(), transparent: copy.transparent, alphaTest: copy.alphaTest, side: copy.side});
+        cartoon.userData.baseTransparent = copy.transparent;
+        return cartoon;
       };
       child.material = Array.isArray(child.material) ? child.material.map(own) : own(child.material);
     });
     return {object, scale, offset: [-centre.x * scale, -box.min.y * scale, -centre.z * scale]};
-  }, [gltf, size]);
+  }, [gltf, size, toon]);
 }
 
 /** modelUrl maps a catalogue file name to a URL; it comes from the trusted host page, never from scene data. */
 export function Model3D({node, time, opacity, modelUrl}) {
   const entry = MODELS[node.model], url = modelUrl(entry.file);
-  const gltf = useLoader(GLTFLoader, url), {object, scale, offset} = useFitted(gltf, entry.size);
+  const {toon} = useLook(), gltf = useLoader(GLTFLoader, url), {object, scale, offset} = useFitted(gltf, entry.size, toon);
   const mixer = useMemo(() => new AnimationMixer(object), [object]);
   useLayoutEffect(() => {
     mixer.stopAllAction();

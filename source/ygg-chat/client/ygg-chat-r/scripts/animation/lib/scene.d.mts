@@ -19,3 +19,6 @@ export function pathPoint(path: unknown, time:number): Array<number|null>;
 export function circlePoint(circle: unknown, time:number): number[];
 export function worldPose(scene: unknown, node: Record<string,unknown>, time:number): Record<string,number> & {heading:number};
 export function modelClips(node: Record<string,unknown>, time:number): Array<{action:string;time:number;weight:number}>;
+export const TEXTURES: string[];
+export function checkFrames(scene: unknown): number[];
+export function CHECK_SHEET(scene: unknown): {cellWidth:number;cellHeight:number;label:number;width:number;height:number};

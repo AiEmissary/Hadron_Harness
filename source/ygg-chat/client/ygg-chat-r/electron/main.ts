@@ -1518,6 +1518,9 @@ for(const method of ['prepare','render','status','cancel'] as const)authHandle('
 authHandle('animation:voice',async(_event,input:import('../../../shared/hadronAnimation.js').AnimationLocator,bytes:Uint8Array)=>{
  const owner=projectDraftOwner(),result=await animationHost.voice(owner,input,bytes);if(projectDraftOwner()!==owner)throw Error('Animation account changed');return result
 })
+authHandle('animation:check',async(_event,input:import('../../../shared/hadronAnimation.js').AnimationLocator)=>{
+ const owner=projectDraftOwner(),result=await animationHost.check(owner,input);if(projectDraftOwner()!==owner)throw Error('Animation account changed');return result
+})
 authHandle('animation:keep-voice',async(_event,input:import('../../../shared/hadronAnimation.js').AnimationLocator)=>{
  const owner=projectDraftOwner(),result=await animationHost.keepVoice(owner,input);if(projectDraftOwner()!==owner)throw Error('Animation account changed');return result
 })

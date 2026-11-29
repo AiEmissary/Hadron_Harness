@@ -7,7 +7,9 @@ const kinds = new Set(['character', 'shop', 'rect', 'circle', 'text', 'box', 'sp
 export const KINDS_3D = new Set(['box', 'sphere', 'cylinder', 'cone', 'torus', 'plane', 'tree', 'house', 'light', 'character', 'model', 'effect']);
 const properties = new Set(['x', 'y', 'z', 'rotation', 'rotationX', 'rotationZ', 'scale', 'opacity', 'intensity']);
 const NODE_FIELDS = ['x', 'y', 'z', 'width', 'height', 'depth', 'rotation', 'rotationX', 'rotationZ', 'scale', 'opacity', 'color', 'accent', 'skin', 'finish', 'intensity', 'label', 'walk', 'actions', 'facePath', 'tracks',
-  'model', 'action', 'path', 'circle', 'attachTo', 'anchor', 'effect', 'start', 'end', 'count', 'speed', 'direction'];
+  'model', 'action', 'path', 'circle', 'attachTo', 'anchor', 'effect', 'start', 'end', 'count', 'speed', 'direction', 'texture'];
+export const TEXTURES = ['grass', 'dirt', 'sand', 'stone', 'rock', 'wood', 'brick', 'tiles', 'snow', 'water'];
+const TEXTURED = new Set(['plane', 'box', 'cylinder', 'sphere', 'cone', 'torus']);
 export const ACTIONS = ['wave', 'jump', 'nod', 'clap'];
 export const EFFECTS = ['fire', 'smoke', 'sparkles', 'rain', 'snow', 'splash'];
 /** Model clips that play once and hold their last pose instead of looping. */
@@ -23,7 +25,7 @@ function number(value, min, max, label) { check(Number.isFinite(value) && value 
 function string(value, max, label) { check(typeof value === 'string' && value.trim().length > 0 && value.length <= max, `${label} is missing or too long`); }
 export function validateScene(input) {
   check(JSON.stringify(input).length <= MAX_SCENE_BYTES, 'Scene is too large');
-  object(input, ['version', 'title', 'dimension', 'width', 'height', 'fps', 'seconds', 'background', 'camera', 'lighting', 'nodes'], 'Scene');
+  object(input, ['version', 'title', 'dimension', 'width', 'height', 'fps', 'seconds', 'background', 'camera', 'lighting', 'look', 'nodes'], 'Scene');
   check(input.version === 1, 'Unsupported scene version');
   string(input.title, 160, 'Title');
   check(['2d', '3d'].includes(input.dimension), 'Choose 2d or 3d');
@@ -57,6 +59,16 @@ export function validateScene(input) {
     object(input.lighting, ['preset', 'shadows', 'fog'], 'Lighting');
     check(LIGHTING.includes(input.lighting.preset), `Lighting preset must be ${LIGHTING.join(', ')}`);
     for (const key of ['shadows', 'fog']) check(input.lighting[key] === undefined || typeof input.lighting[key] === 'boolean', `Lighting ${key} must be true or false`);
+  }
+  if (input.look !== undefined) {
+    check(input.dimension === '3d', 'Only 3d scenes have a look');
+    object(input.look, ['sky', 'clouds', 'bloom', 'ao', 'focus', 'blur', 'style'], 'Look');
+    for (const key of ['sky', 'ao']) check(input.look[key] === undefined || typeof input.look[key] === 'boolean', `Look ${key} must be true or false`);
+    if (input.look.clouds !== undefined) { check(Number.isInteger(input.look.clouds), 'Look clouds must be a whole number'); number(input.look.clouds, 0, 12, 'Look clouds'); }
+    if (input.look.bloom !== undefined) number(input.look.bloom, 0, 3, 'Look bloom');
+    if (input.look.blur !== undefined) number(input.look.blur, 0, 1, 'Look blur');
+    if (input.look.focus !== undefined) check(typeof input.look.focus === 'string' || (Number.isFinite(input.look.focus) && input.look.focus >= .5 && input.look.focus <= 500), 'Look focus is an object ID or a distance 0.5-500');
+    check(input.look.style === undefined || ['realistic', 'toon'].includes(input.look.style), 'Look style must be realistic or toon');
   }
   check(Array.isArray(input.nodes) && input.nodes.length > 0 && input.nodes.length <= 100, 'Use between 1 and 100 objects');
   const ids = new Set();
@@ -112,6 +124,7 @@ export function validateScene(input) {
       if (node.start !== undefined) number(node.start, 0, input.seconds, 'Effect start');
       if (node.end !== undefined) number(node.end, node.start ?? 0, input.seconds, 'Effect end');
     } else check(['effect', 'start', 'end', 'count', 'speed', 'direction'].every(key => node[key] === undefined), 'effect, start, end, count, speed and direction belong to kind "effect"');
+    if (node.texture !== undefined) check(TEXTURED.has(node.kind) && TEXTURES.includes(node.texture), `texture suits plane, box, cylinder, sphere, cone or torus and must be ${TEXTURES.join(', ')}`);
     if (node.attachTo !== undefined) check(input.dimension === '3d' && typeof node.attachTo === 'string' && node.attachTo !== node.id, 'attachTo must name another object');
     if (node.anchor !== undefined) check(node.attachTo !== undefined && typeof node.anchor === 'string', 'anchor needs attachTo');
     if (node.opacity !== undefined) number(node.opacity, 0, 1, 'Opacity');
@@ -133,6 +146,7 @@ export function validateScene(input) {
     }
   }
   if (input.camera?.follow !== undefined) check(typeof input.camera.follow === 'string' && ids.has(input.camera.follow), 'Camera follow must name an object ID');
+  if (typeof input.look?.focus === 'string') check(ids.has(input.look.focus), 'Look focus must name an object ID');
   const byId = new Map(input.nodes.map(node => [node.id, node]));
   for (const node of input.nodes) {
     if (node.attachTo === undefined) continue;
@@ -292,4 +306,14 @@ export function editScene(scene, changes) {
     else { object(change.set, NODE_FIELDS, 'Changed fields'); Object.assign(next.nodes[index], change.set); }
   }
   return validateScene(next);
+}
+/** Frames shown to an agent checking its animation: four moments spread through the clip. */
+export function checkFrames(scene) {
+  const last = scene.fps * scene.seconds - 1;
+  return [...new Set([.12, .38, .62, .88].map(u => Math.min(last, Math.round(u * last))))];
+}
+/** Contact-sheet geometry: 2×2 cells 640 px wide with a label strip; even dimensions for encoders. */
+export function CHECK_SHEET(scene) {
+  const cellWidth = 640, cellHeight = Math.round(640 * scene.height / scene.width / 2) * 2, label = 28;
+  return {cellWidth, cellHeight, label, width: cellWidth * 2, height: (cellHeight + label) * 2};
 }

@@ -34,7 +34,7 @@ export function UnifiedWorkspace(props:UnifiedWorkspaceProps){
   return provider?.connected&&provider.models.some(item=>item.id===model?.modelName)
  })
  return <UnifiedChatSurface chat={chat} providers={props.providers} help={props.help} connections={props.connections} reasoningControl={props.reasoningControl}
-  error={snapshot.errors[chat.id]??undefined} canSend={canBranch&&!!chat.draft.trim()} canBranch={canBranch} onBranch={(messageId,text)=>session.branch(chat.id,messageId,text)} selectedIds={snapshot.selections[chat.id]}
+  error={snapshot.errors[chat.id]??undefined} canSend={canBranch&&!!chat.draft.trim()} canBranch={canBranch} onBranch={(messageId,text)=>session.branch(chat.id,messageId,text)} onCheckAnimation={canBranch?(messageId,text,image)=>session.checkAnimation(chat.id,messageId,text,image):undefined} selectedIds={snapshot.selections[chat.id]}
   onDraft={text=>session.dispatch({type:'draft',chatId:chat.id,text})} onSend={()=>void session.send()} onStop={()=>void session.stop(chat.id)}
   onConfigure={next=>safely(()=>session.dispatch({type:'configure',chatId:chat.id,...next}))}
   onFile={()=>void files()} onFolder={mode=>void folder(mode)} onRemoveFolder={index=>void removeFolder(index)}

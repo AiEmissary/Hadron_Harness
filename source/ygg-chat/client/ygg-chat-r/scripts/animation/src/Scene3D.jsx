@@ -1,17 +1,28 @@
-import React, {useLayoutEffect} from 'react';
+import React, {useLayoutEffect, useMemo} from 'react';
 import {ThreeCanvas} from '@remotion/three';
 import {useThree} from '@react-three/fiber';
 import {useCurrentFrame, useVideoConfig} from 'remotion';
 import {pose, walkRig, actionState, worldPose, cameraAt} from '../lib/scene.mjs';
 import {Model3D} from './Model3D.jsx';
 import {Effect3D} from './Effect3D.jsx';
+import {LookContext, useLook, toonGradient, SkyAndEnvironment, Stars, PostFX, needsPostFX, skyFor, sunDirection, fogColor} from './Look3D.jsx';
+import {surfaceTexture, TILE} from './textures.js';
+import {PCFShadowMap} from 'three';
 
 const RAD = Math.PI / 180;
 const FINISH = {matte: {roughness: .85, metalness: 0}, shiny: {roughness: .2, metalness: .05}, metal: {roughness: .32, metalness: .5}, glow: {roughness: .5, metalness: 0}};
 
-function Material({color, opacity = 1, finish = 'matte'}) {
-  const f = FINISH[finish] ?? FINISH.matte;
-  return <meshStandardMaterial color={color} roughness={f.roughness} metalness={f.metalness} emissive={finish === 'glow' ? color : '#000000'} emissiveIntensity={finish === 'glow' ? 1.2 : 0} transparent={opacity < 1} opacity={opacity}/>;
+/** A texture copy repeated to keep one tile per TILE metres on this object. */
+function useSurface(kind, across, along) {
+  return useMemo(() => {
+    if (!kind) return null;
+    const t = surfaceTexture(kind).clone(); t.needsUpdate = true; t.repeat.set(Math.max(1, across / TILE[kind]), Math.max(1, along / TILE[kind])); return t;
+  }, [kind, across, along]);
+}
+function Material({color, opacity = 1, finish = 'matte', map = null}) {
+  const f = FINISH[finish] ?? FINISH.matte, {toon} = useLook();
+  if (toon) return <meshToonMaterial color={color} map={map} gradientMap={toonGradient()} emissive={finish === 'glow' ? color : '#000000'} emissiveIntensity={finish === 'glow' ? 1 : 0} transparent={opacity < 1} opacity={opacity}/>;
+  return <meshStandardMaterial map={map} bumpMap={map} bumpScale={map ? .6 : 1} color={color} roughness={f.roughness} metalness={f.metalness} emissive={finish === 'glow' ? color : '#000000'} emissiveIntensity={finish === 'glow' ? 1.2 : 0} transparent={opacity < 1} opacity={opacity}/>;
 }
 /** Every solid part casts and receives shadows; it costs nothing when shadows are off. */
 function Part({children, ...props}) { return <mesh castShadow receiveShadow {...props}>{children}</mesh>; }
@@ -92,8 +103,14 @@ function Lamp({node, p}) {
     <mesh><sphereGeometry args={[(node.width ?? .2) / 2, 16, 12]}/><meshBasicMaterial color={color} transparent={p.opacity < 1} opacity={p.opacity}/></mesh>
   </group>;
 }
-function Shape({node, p}) {
-  const w = node.width ?? 1, h = node.height ?? w, material = <Material color={node.color ?? '#e5745c'} opacity={p.opacity} finish={node.finish}/>;
+function Shape({node, p, time}) {
+  const w = node.width ?? 1, h = node.height ?? w, plane = node.kind === 'plane';
+  const across = plane ? node.width ?? 20 : Math.max(w, node.depth ?? w) * Math.PI, along = plane ? node.depth ?? node.width ?? 20 : Math.max(h, node.height ?? 1);
+  const map = useSurface(node.texture, across, along);
+  // Water drifts slowly; the shift is derived from video time so preview and export match.
+  if (map && node.texture === 'water') map.offset.set(time * .02, time * .013);
+  const finish = node.finish ?? (node.texture === 'water' ? 'shiny' : undefined);
+  const material = <Material color={node.color ?? (map ? '#ffffff' : '#e5745c')} opacity={p.opacity} finish={finish} map={map}/>;
   switch (node.kind) {
     case 'sphere': return <Part>{<sphereGeometry args={[w / 2, 32, 24]}/>}{material}</Part>;
     case 'cylinder': return <Part><cylinderGeometry args={[w / 2, w / 2, h, 32]}/>{material}</Part>;
@@ -120,11 +137,13 @@ const PRESETS = {
 };
 function Lights({scene}) {
   if (!scene.lighting) return <><ambientLight intensity={1.3}/><directionalLight position={[4, 8, 6]} intensity={2}/></>;
-  const preset = PRESETS[scene.lighting.preset], shadows = scene.lighting.shadows !== false, s = 16;
+  const preset = PRESETS[scene.lighting.preset], shadows = scene.lighting.shadows !== false, s = 16, sky = skyFor(scene);
+  // With a sky the sun light comes from the visible sun; image-based light replaces part of the flat fill.
+  const sunAt = sky && sky.elevation > 0 ? sunDirection(sky).multiplyScalar(30).toArray() : preset.sunAt, fill = scene.look ? .6 : 1;
   return <>
-    <hemisphereLight args={[preset.sky, preset.ground, preset.hemi]}/>
-    <directionalLight position={preset.sunAt} color={preset.sun} intensity={preset.sunIntensity} castShadow={shadows}
-      shadow-mapSize={[2048, 2048]} shadow-bias={-.0004} shadow-normalBias={.02} shadow-camera-left={-s} shadow-camera-right={s} shadow-camera-top={s} shadow-camera-bottom={-s} shadow-camera-near={.5} shadow-camera-far={60}/>
+    <hemisphereLight args={[preset.sky, preset.ground, preset.hemi * fill]}/>
+    <directionalLight position={sunAt} color={preset.sun} intensity={preset.sunIntensity} castShadow={shadows}
+      shadow-mapSize={[2048, 2048]} shadow-bias={-.0004} shadow-normalBias={.02} shadow-radius={scene.look ? 5 : 1} shadow-blurSamples={12} shadow-camera-left={-s} shadow-camera-right={s} shadow-camera-top={s} shadow-camera-bottom={-s} shadow-camera-near={.5} shadow-camera-far={60}/>
     {preset.fill && <><directionalLight position={[-6, 3, 2]} intensity={.7}/><directionalLight position={[0, 5, -7]} intensity={1.1}/></>}
   </>;
 }
@@ -137,12 +156,16 @@ function FireGlow({node, p, time}) {
   const flicker = .85 + .15 * Math.sin(time * 23) * Math.sin(time * 7.3 + 1);
   return <pointLight position={[p.x, p.y + .4, p.z]} color="#ff8a3d" intensity={4 * flicker * (p.opacity ?? 1) * (node.scale ?? 1)} distance={10} decay={1.6}/>;
 }
-export function Scene3D({scene, modelUrl}) {
-  const frame = useCurrentFrame(), {fps, width, height} = useVideoConfig(), time = frame / fps;
+export function Scene3D({scene, modelUrl, width: cellWidth, height: cellHeight, atFrame}) {
+  const current = useCurrentFrame(), config = useVideoConfig(), time = atFrame === undefined ? current / config.fps : atFrame / scene.fps, width = cellWidth ?? config.width, height = cellHeight ?? config.height;
   const start = cameraAt(scene, 0), shadows = !!scene.lighting && scene.lighting.shadows !== false;
-  return <ThreeCanvas width={width} height={height} shadows={shadows} camera={{position: start.position, fov: start.fov, near: .1, far: 600}}>
-    <color attach="background" args={[scene.background]}/>
-    {scene.lighting?.fog && <fog attach="fog" args={[scene.background, 14, 48]}/>}
+  const look = scene.look, sky = skyFor(scene), look3d = useMemo(() => ({toon: look?.style === 'toon'}), [look?.style]);
+  return <ThreeCanvas width={width} height={height} shadows={shadows ? {type: PCFShadowMap} : false} gl={{preserveDrawingBuffer: true}} camera={{position: start.position, fov: start.fov, near: .1, far: 600}}>
+    <LookContext.Provider value={look3d}>
+    {!sky && <color attach="background" args={[scene.background]}/>}
+    {scene.lighting?.fog && <fog attach="fog" args={[fogColor(scene, sky), sky ? 22 : 14, sky ? 90 : 48]}/>}
+    {look && <SkyAndEnvironment scene={scene} time={time}/>}
+    {sky && scene.lighting.preset === 'night' && <Stars time={time}/>}
     <Lights scene={scene}/>
     <CameraRig scene={scene} time={time}/>
     {scene.nodes.map(node => {
@@ -152,8 +175,10 @@ export function Scene3D({scene, modelUrl}) {
         return <React.Fragment key={node.id}><Effect3D node={node} origin={[p.x, p.y, p.z]} direction={direction} time={time} opacity={p.opacity}/><FireGlow node={node} p={p} time={time}/></React.Fragment>;
       }
       return <group key={node.id} position={[p.x, p.y, p.z]} rotation={[p.rotationX * RAD, p.heading * RAD, p.rotationZ * RAD]} scale={p.scale}>
-        {node.kind === 'model' ? <Model3D node={node} time={time} opacity={p.opacity} modelUrl={modelUrl}/> : node.kind === 'character' ? <Figure node={p} time={time}/> : node.kind === 'tree' ? <Tree node={p}/> : node.kind === 'house' ? <House node={p}/> : node.kind === 'light' ? <Lamp node={node} p={p}/> : <Shape node={node} p={p}/>}
+        {node.kind === 'model' ? <Model3D node={node} time={time} opacity={p.opacity} modelUrl={modelUrl}/> : node.kind === 'character' ? <Figure node={p} time={time}/> : node.kind === 'tree' ? <Tree node={p}/> : node.kind === 'house' ? <House node={p}/> : node.kind === 'light' ? <Lamp node={node} p={p}/> : <Shape node={node} p={p} time={time}/>}
       </group>;
     })}
+    {needsPostFX(scene) && <PostFX scene={scene} time={time}/>}
+    </LookContext.Provider>
   </ThreeCanvas>;
 }

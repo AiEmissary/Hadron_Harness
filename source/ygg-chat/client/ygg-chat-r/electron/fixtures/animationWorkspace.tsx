@@ -7,6 +7,8 @@ import {diagram,firstEdit,secondEdit,spatial} from '../../scripts/animation/exam
 import {editScene} from '../../scripts/animation/lib/scene.mjs'
 
 const testWindow=window as any,api=testWindow.electronAPI
+// Earlier steps keep their request order; the self-check step turns automatic checks on explicitly.
+localStorage.setItem('hadron-animation-auto-check','off')
 let revision=0,requests:any[]=[]
 const scene1=diagram,scene2=editScene(scene1,firstEdit),scene3=editScene(scene2,secondEdit)
 const text=(scene:any)=>`Here is your animation.\n\n\`\`\`hadron-animation\n${JSON.stringify(scene)}\n\`\`\``
@@ -15,6 +17,7 @@ const session=new WorkspaceSession('animation-test-project','animation-test-chat
  return {async start(){
   if(!request.question.context?.includes(WORKSPACE_ANIMATION_INSTRUCTION)&&!request.question.text.includes('hello'))throw Error('Missing animation instruction')
   if(requests.length>1&&!request.question.text.includes('hello')&&!request.documents?.some(item=>item.name===ANIMATION_DOCUMENT_NAME))throw Error('Missing editable current scene')
+  if(request.question.text.startsWith('Hadron animation check')){changed({text:'The rendered frames look right.',state:'completed'});return}
   const scene=[scene1,scene2,scene3,spatial][Math.min(revision++,3)]
   changed({text:request.question.text.includes('hello')?'Hello. How can I help?':text(scene),state:'completed'})
  },async stop(){},async recover(){},dispose(){}}

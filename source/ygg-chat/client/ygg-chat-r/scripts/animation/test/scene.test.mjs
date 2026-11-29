@@ -142,3 +142,15 @@ test('model files are served only by catalogue name and only when the hash match
     await assert.rejects(stageModels(root, dragonValley, path.join(root, 'public')));
   } finally { await fs.rm(root, {recursive: true, force: true}); }
 });
+import {checkFrames, CHECK_SHEET} from '../lib/scene.mjs';
+test('look and textures validate; check frames span the clip in a JPEG-friendly sheet', () => {
+  const lit = {...dragonValley, look: {sky: true, clouds: 5, bloom: .6, ao: true, focus: 'king', blur: .5, style: 'toon'}, nodes: dragonValley.nodes.map(n => n.id === 'ground' ? {...n, texture: 'grass'} : n)};
+  assert.doesNotThrow(() => validateScene(lit));
+  for (const look of [{sky: 'yes'}, {clouds: 20}, {bloom: 5}, {focus: 'nobody'}, {style: 'anime'}, {fog: true}]) assert.throws(() => validateScene({...dragonValley, look}), JSON.stringify(look));
+  assert.throws(() => validateScene({...diagram, look: {sky: true}}));
+  assert.throws(() => validateScene({...dragonValley, nodes: [...dragonValley.nodes, {id: 'odd', kind: 'model', model: 'horse', texture: 'grass'}]}));
+  assert.throws(() => validateScene({...dragonValley, nodes: [...dragonValley.nodes, {id: 'odd', kind: 'plane', texture: 'lava'}]}));
+  assert.deepEqual(checkFrames(dragonValley), [29, 91, 148, 210]);
+  const sheet = CHECK_SHEET(dragonValley); assert.equal(sheet.width, 1280); assert.ok(sheet.height <= 2048 && sheet.height % 2 === 0);
+  assert.deepEqual(checkFrames({...spatial, seconds: 1, fps: 24}).length, 4);
+});

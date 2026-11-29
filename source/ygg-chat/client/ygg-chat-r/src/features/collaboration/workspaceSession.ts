@@ -53,6 +53,11 @@ export class WorkspaceSession {
   try{await this.runner.send({chatId,messageId,text});return true}
   catch(error){this.error(chatId,error instanceof Error?error.message:'The branch could not be sent.');return false}
  }
+ /** Sends Hadron's rendered check of a saved animation back to the agent beneath that answer; the user's draft is untouched. */
+ async checkAnimation(chatId:string,parentId:string,text:string,image:import('../../../../../shared/hadronImages').HadronImage):Promise<boolean>{
+  try{await this.runner.send(undefined,{chatId,parentId,text,images:[image]});return true}
+  catch(error){this.error(chatId,error instanceof Error?error.message:'The animation check could not be sent.');return false}
+ }
  attachRecovery(chatId:string,control:{stop():Promise<void>;recover():Promise<void>;dispose():void}){this.recovered.get(chatId)?.dispose();this.recovered.set(chatId,control)}
  endRecovery(chatId:string){this.recovered.get(chatId)?.dispose();this.recovered.delete(chatId)}
  stop(chatId=this.snapshot.state.activeChatId){return this.recovered.get(chatId)?.stop()??this.runner.stop(chatId)}

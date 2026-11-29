@@ -2,7 +2,8 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import {createHash,randomUUID} from 'node:crypto'
 import type {ChildProcessWithoutNullStreams} from 'node:child_process'
-import {animationBlocks,type AnimationLocator,type AnimationView} from '../../../shared/hadronAnimation.js'
+import {animationBlocks,type AnimationCheck,type AnimationLocator,type AnimationView} from '../../../shared/hadronAnimation.js'
+import {parseHadronImages} from '../../../shared/hadronImages.js'
 import type {WorkspaceChat} from '../src/features/collaboration/unifiedWorkspace.js'
 import {inspectVoice} from '../scripts/animation/lib/voice.mjs'
 
@@ -67,11 +68,11 @@ export class HadronAnimationHost {
   })
   return this.ready
  }
- private async call(method:string,selection:ReturnType<HadronAnimationHost['selection']>,extra:Record<string,unknown>={}):Promise<any>{
+ private async call(method:string,selection:ReturnType<HadronAnimationHost['selection']>,extra:Record<string,unknown>={},timeoutMs=15000):Promise<any>{
   await this.start()
   if(!this.child?.stdin.writable)throw Error('Animation host is unavailable')
   const requestId=randomUUID()
-  return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{this.pending.delete(requestId);reject(Error('Animation status could not be confirmed. It will not be started twice. Reopen the saved preview.'))},15000);this.pending.set(requestId,{resolve,reject,timer});this.child!.stdin.write(JSON.stringify({requestId,method,...selection,...extra})+'\n',error=>{if(error){clearTimeout(timer);this.pending.delete(requestId);reject(error)}})})
+  return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{this.pending.delete(requestId);reject(Error('Animation status could not be confirmed. It will not be started twice. Reopen the saved preview.'))},timeoutMs);this.pending.set(requestId,{resolve,reject,timer});this.child!.stdin.write(JSON.stringify({requestId,method,...selection,...extra})+'\n',error=>{if(error){clearTimeout(timer);this.pending.delete(requestId);reject(error)}})})
  }
  async voice(owner:string,input:AnimationLocator,bytes:Uint8Array):Promise<AnimationView>{
   const selected=this.selection(owner,input),info=inspectVoice(bytes)
@@ -100,6 +101,15 @@ export class HadronAnimationHost {
   const file=path.join(this.deps.dataRoot,'outputs','animation',result.jobId,'video.mp4'),stat=await fs.lstat(file)
   if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1||stat.size>256*1024*1024)throw Error('Expected a completed local animation video')
   return file
+ }
+ /** Contact sheet of four rendered moments, validated as a Hadron JPEG attachment before it reaches the renderer. */
+ async check(owner:string,input:AnimationLocator):Promise<AnimationCheck>{
+  const selected=this.selection(owner,input);await this.call('prepare',selected)
+  const result=await this.call('check',selected,{},170000)
+  if(this.selection(owner,input).artifactId!==selected.artifactId)throw Error('The saved animation changed; check it again')
+  if(!Array.isArray(result?.seconds)||result.seconds.length<1||result.seconds.length>4||!result.seconds.every((n:unknown)=>typeof n==='number'&&Number.isFinite(n)))throw Error('The animation check returned invalid timing')
+  parseHadronImages([{id:'animation-check',name:'animation-check.jpg',dataUrl:result.dataUrl}])
+  return {dataUrl:result.dataUrl,seconds:result.seconds}
  }
  async shutdown(){this.abort?.abort();await this.starting?.catch(()=>{});this.abort?.abort();await this.run}
 }

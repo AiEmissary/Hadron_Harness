@@ -12,7 +12,7 @@ import {base,revisionsRoot,jobsRoot,atomicJson} from './lib/paths.mjs';
 import {animationTiming} from './lib/voice.mjs';
 import {readVoice} from './lib/voice-files.mjs';
 import {modelForFile,readModel} from './lib/model-files.mjs';
-const root=path.dirname(fileURLToPath(import.meta.url)),store=createStore(revisionsRoot),artifacts=new Map(),children=new Map();
+const root=path.dirname(fileURLToPath(import.meta.url)),store=createStore(revisionsRoot),artifacts=new Map(),children=new Map(),checks=new Map();
 const records=path.join(base,'animation-artifacts');
 const ended=state=>['completed','failed','stopped'].includes(state);
 let origin='',closing=false;
@@ -68,6 +68,22 @@ async function handle(command){
   if((await receipt(artifact)).state!=='completed')throw Error('Video export has not finished');
   return {jobId:artifact.jobId};
  }
+ if(command.method==='check'){
+  // Contact sheet for the agent's self-check: one at a time, bounded, and only a complete JPEG under 1 MiB is returned.
+  if(checks.size)throw Error('An animation check is already being prepared. Wait for it to finish.');
+  const jobId='check-'+randomUUID(),directory=path.join(jobsRoot,jobId);
+  await atomicJson(path.join(directory,'request.json'),{id:jobId,scope:artifact.scope,revisionId:artifact.revisionId});
+  const child=spawn(process.execPath,[path.join(root,'check.mjs'),jobId],{cwd:root,env:process.env,windowsHide:true,stdio:'ignore'});
+  checks.set(jobId,child);
+  try{
+   await new Promise((resolve,reject)=>{const timer=setTimeout(()=>{child.kill();reject(Error('Preparing the animation check took too long.'))},150000);child.once('error',error=>{clearTimeout(timer);reject(error)});child.once('close',()=>{clearTimeout(timer);resolve()})});
+   const status=JSON.parse(await fs.readFile(path.join(directory,'status.json'),'utf8'));
+   if(status.state!=='completed')throw Error('The animation check could not be prepared: '+(status.error??'unknown error'));
+   const bytes=await fs.readFile(path.join(directory,'sheet.jpg'));
+   if(bytes.length>1024*1024||bytes[0]!==255||bytes[1]!==216||bytes.at(-2)!==255||bytes.at(-1)!==217)throw Error('The animation check picture was not a complete JPEG under 1 MB.');
+   return {dataUrl:'data:image/jpeg;base64,'+bytes.toString('base64'),seconds:status.frames.map(frame=>Math.round(frame/status.fps*10)/10)};
+  }finally{checks.delete(jobId)}
+ }
  if(command.method==='render'){
   const saved=await receipt(artifact);
   if(['queued','running','completed','unknown'].includes(saved.state))return view(artifact);
@@ -111,4 +127,4 @@ input.on('line',line=>{
  if(Buffer.byteLength(line)>512000){reply({type:'fatal',error:'Animation control message is too large'});process.exitCode=1;input.close();return;}
  chain=chain.then(async()=>{let command;try{command=JSON.parse(line);const result=await handle(command);reply({requestId:command.requestId,result});}catch(error){reply({requestId:command?.requestId,error:error.message});}});
 });
-input.on('close',()=>{closing=true;server.close();for(const [id]of children)void fs.writeFile(path.join(jobsRoot,id,'cancel.requested'),'stop');});
+input.on('close',()=>{closing=true;server.close();for(const child of checks.values())child.kill();for(const [id]of children)void fs.writeFile(path.join(jobsRoot,id,'cancel.requested'),'stop');});

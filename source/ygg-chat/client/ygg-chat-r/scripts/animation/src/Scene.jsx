@@ -25,8 +25,8 @@ function Shop({node}) {
     <circle cx={w - 25} cy="119" r="3" fill="#ffe9b1"/>
   </g>;
 }
-export function Scene2D({scene}) {
-  const frame = useCurrentFrame(), {fps} = useVideoConfig(), time = frame / fps;
+export function Scene2D({scene, atFrame}) {
+  const current = useCurrentFrame(), {fps} = useVideoConfig(), time = (atFrame ?? current) / (atFrame === undefined ? fps : scene.fps);
   return <AbsoluteFill style={{backgroundColor: scene.background}}><svg viewBox={`0 0 ${scene.width} ${scene.height}`} width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" style={{fontFamily: 'Arial, sans-serif'}}>
     {scene.nodes.map(node => {
       const p = pose(node, time), content = node.kind === 'character' ? <Character node={node} time={time}/> : node.kind === 'shop' ? <Shop node={node}/> : node.kind === 'circle' ? <circle r={(node.width ?? 60) / 2} fill={node.color ?? '#e5745c'}/> : node.kind === 'text' ? <text fontSize={node.height ?? 28} fill={node.color ?? '#243549'}>{node.label}</text> : <rect width={node.width ?? 100} height={node.height ?? 100} rx="3" fill={node.color ?? '#e5745c'}/>;

@@ -36,10 +36,12 @@ export class WorkspaceRunner {
   getState():UnifiedWorkspaceState;dispatch(action:UnifiedWorkspaceAction):void;
   transport:WorkspaceRunTransport;id():string;error(chatId:string,error:string|null):void;
  }){}
- async send(branch?:{chatId:string;messageId:string;text:string}):Promise<void>{
+ /** followUp: a Hadron-authored message beneath a saved answer (e.g. an animation self-check). It never touches the draft or attachments. */
+ async send(branch?:{chatId:string;messageId:string;text:string},followUp?:{chatId:string;parentId:string;text:string;images:HadronImage[]}):Promise<void>{
   if(this.disposed)throw Error('Workspace is closed')
-  const state=this.deps.getState(),chat=state.chats[branch?.chatId??state.activeChatId]
-  const text=branch?.text??chat?.draft
+  const state=this.deps.getState(),chat=state.chats[branch?.chatId??followUp?.chatId??state.activeChatId]
+  const text=branch?.text??followUp?.text??chat?.draft
+  if(followUp&&!chat?.messages.some(message=>message.id===followUp.parentId&&message.role==='assistant'&&message.state==='completed'))throw Error('The answer to check is no longer available')
   if(!chat||!text?.trim())throw Error('Write a message first')
   const source=branch?chat.messages.find(message=>message.id===branch.messageId):undefined
   if(branch&&!source)throw Error('The branch source is no longer available')
@@ -49,10 +51,10 @@ export class WorkspaceRunner {
   if(Object.values(state.chats).some(other=>other.id!==chat.id&&other.jobState!=='idle'&&(other.workType!=='individual'||chat.workType!=='individual'||other.agent===chat.agent)))throw Error('One of these agents already has work in progress')
   // Large documents belong to the chat, so branches and follow-ups keep them; pictures and short files stay with their own message.
   const searchable=(chat.attachments??[]).filter(file=>file.searchable)
-  const parentId=source?(source.role==='user'?source.parentId:source.id):chat.selectedId
+  const parentId=source?(source.role==='user'?source.parentId:source.id):followUp?followUp.parentId:chat.selectedId
   const path=workspaceMessagePath({...chat,selectedId:parentId})
   const currentAnimation=path.flatMap(message=>message.role==='assistant'&&message.state==='completed'?animationBlocks(message.text):[]).at(-1)
-  const baseContext=source?.role==='user'&&source.context?source.context:composeSharedContext([chat.instructions??'',WORKSPACE_VISUAL_INSTRUCTION].filter(Boolean).join('\n\n'),branch?searchable:chat.attachments??[])
+  const baseContext=source?.role==='user'&&source.context?source.context:composeSharedContext([chat.instructions??'',WORKSPACE_VISUAL_INSTRUCTION].filter(Boolean).join('\n\n'),branch||followUp?searchable:chat.attachments??[])
   const wantsAnimation=!!currentAnimation||/\b(?:animat\w*|video|clip|motion|3d|2d|walk\w*|bounc\w*|rotat\w*|spinn\w*|camera|orbit\w*)\b/i.test(text)
   const context=wantsAnimation?withSharedInstructions(baseContext,WORKSPACE_ANIMATION_INSTRUCTION,WORKSPACE_ANIMATION_INSTRUCTION):baseContext
   // An alternative question is a sibling of the original, not a repeated follow-up beneath it.
@@ -68,7 +70,7 @@ export class WorkspaceRunner {
    // Line-addressable JSON lets document_read page through larger scenes.
    documents.push({name:ANIMATION_DOCUMENT_NAME,text:JSON.stringify(currentAnimation.scene,null,2)})
   }
-  const attached=parseHadronImages(branch?(source?.role==='user'?source.images:[]) : (chat.attachments??[]).flatMap(file=>file.image?[file.image]:[]))
+  const attached=parseHadronImages(followUp?followUp.images:branch?(source?.role==='user'?source.images:[]) : (chat.attachments??[]).flatMap(file=>file.image?[file.image]:[]))
   if(attached.length)question.images=attached
   const images=parseHadronImages([...new Map([...path.flatMap(message=>message.images??[]),...attached].map(image=>[image.id,image])).values()])
   const request:WorkspaceRunRequest=structuredClone({id,chatId:chat.id,projectId:state.projectId,nativeWorkspaceId:chat.nativeWorkspaceId,workType:chat.workType,permission:chat.folder?chat.permission:'chat',agent:chat.agent,models:chat.models,maxTurns:chat.maxTurns,folder:chat.folder,question,answerId,path,...(images.length?{images}:{}),...(documents.length?{documents}:{})})
@@ -106,7 +108,7 @@ export class WorkspaceRunner {
   this.deps.dispatch({type:'follow-updates',chatId:chat.id,value:true})
   this.deps.dispatch({type:'job',chatId:chat.id,id,state:'running'})
   // Large documents stay attached for follow-ups (remove them from the attachment list); pictures and short files are used once.
-  if(!branch){this.deps.dispatch({type:'draft',chatId:chat.id,text:''});this.deps.dispatch({type:'attachments',chatId:chat.id,files:(chat.attachments??[]).filter(file=>file.searchable)})}
+  if(!branch&&!followUp){this.deps.dispatch({type:'draft',chatId:chat.id,text:''});this.deps.dispatch({type:'attachments',chatId:chat.id,files:(chat.attachments??[]).filter(file=>file.searchable)})}
   this.deps.error(chat.id,null)
   for(const event of buffered)changed(event)
   try{await handle.start()}
