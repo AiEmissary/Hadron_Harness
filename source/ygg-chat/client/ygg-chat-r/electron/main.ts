@@ -1515,6 +1515,12 @@ for(const method of ['prepare','render','status','cancel'] as const)authHandle('
  if(projectDraftOwner()!==owner)throw Error('Animation account changed')
  return result
 })
+authHandle('animation:voice',async(_event,input:import('../../../shared/hadronAnimation.js').AnimationLocator,bytes:Uint8Array)=>{
+ const owner=projectDraftOwner(),result=await animationHost.voice(owner,input,bytes);if(projectDraftOwner()!==owner)throw Error('Animation account changed');return result
+})
+authHandle('animation:keep-voice',async(_event,input:import('../../../shared/hadronAnimation.js').AnimationLocator)=>{
+ const owner=projectDraftOwner(),result=await animationHost.keepVoice(owner,input);if(projectDraftOwner()!==owner)throw Error('Animation account changed');return result
+})
 authHandle('animation:save',async(_event,input:import('../../../shared/hadronAnimation.js').AnimationLocator)=>{
  const owner=projectDraftOwner();await animationHost.video(owner,input)
  const selected=await dialog.showSaveDialog(mainWindow!,{title:'Save animation video',defaultPath:'hadron-animation.mp4',filters:[{name:'MP4 video',extensions:['mp4']}]})

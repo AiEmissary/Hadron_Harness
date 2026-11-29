@@ -4,6 +4,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import type {ChildProcessWithoutNullStreams} from 'node:child_process'
 import {animationBlocks,type AnimationLocator,type AnimationView} from '../../../shared/hadronAnimation.js'
 import type {WorkspaceChat} from '../src/features/collaboration/unifiedWorkspace.js'
+import {inspectVoice} from '../scripts/animation/lib/voice.mjs'
 
 type WorkerOptions={executable:string;args:string[];cwd:string;env:NodeJS.ProcessEnv;signal:AbortSignal;consume(child:ChildProcessWithoutNullStreams):Promise<void>}
 const hash=(text:string)=>createHash('sha256').update(text).digest('hex')
@@ -24,7 +25,17 @@ export class HadronAnimationHost {
   if(!chat||!message||message.role!=='assistant'||message.state!=='completed')throw Error('The completed animation is still being saved. Try opening its preview again shortly.')
   const animation=animationBlocks(message.text)[input.index]
   if(!animation)throw Error('This saved reply has no usable animation')
-  return {artifactId:hash(JSON.stringify([owner,chat.projectId,chat.id,message.id,input.index,animation.source])),scope:{projectId:hash(owner+'\0'+chat.projectId),chatId:hash(owner+'\0'+chat.id)},scene:animation.scene}
+  const identity=(item:typeof message,index:number,source:string)=>hash(JSON.stringify([owner,chat.projectId,chat.id,item.id,index,source]))
+  const ancestors:Array<{artifactId:string}>=[],seen=new Set<string>();let parent=message.parentId
+  while(parent&&ancestors.length<64&&!seen.has(parent)){
+   seen.add(parent);const previous=chat.messages.find(item=>item.id===parent);if(!previous)break;parent=previous.parentId
+   if(previous.role!=='assistant'||previous.state!=='completed')continue
+   const older=animationBlocks(previous.text)[input.index];if(!older||older.scene.dimension!==animation.scene.dimension)continue
+   const ids=new Set(older.scene.nodes.map(node=>node.id)),common=animation.scene.nodes.filter(node=>ids.has(node.id)).length
+   if(common<Math.max(older.scene.nodes.length,animation.scene.nodes.length)*.5)continue
+   ancestors.push({artifactId:identity(previous,input.index,older.source)})
+  }
+  return {artifactId:identity(message,input.index,animation.source),scope:{projectId:hash(owner+'\0'+chat.projectId),chatId:hash(owner+'\0'+chat.id)},scene:animation.scene,ancestors}
  }
  private start(){
   if(this.starting)return this.starting
@@ -56,12 +67,23 @@ export class HadronAnimationHost {
   })
   return this.ready
  }
- private async call(method:string,selection:ReturnType<HadronAnimationHost['selection']>):Promise<any>{
+ private async call(method:string,selection:ReturnType<HadronAnimationHost['selection']>,extra:Record<string,unknown>={}):Promise<any>{
   await this.start()
   if(!this.child?.stdin.writable)throw Error('Animation host is unavailable')
   const requestId=randomUUID()
-  return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{this.pending.delete(requestId);reject(Error('Animation status could not be confirmed. It will not be started twice. Reopen the saved preview.'))},15000);this.pending.set(requestId,{resolve,reject,timer});this.child!.stdin.write(JSON.stringify({requestId,method,...selection})+'\n',error=>{if(error){clearTimeout(timer);this.pending.delete(requestId);reject(error)}})})
+  return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{this.pending.delete(requestId);reject(Error('Animation status could not be confirmed. It will not be started twice. Reopen the saved preview.'))},15000);this.pending.set(requestId,{resolve,reject,timer});this.child!.stdin.write(JSON.stringify({requestId,method,...selection,...extra})+'\n',error=>{if(error){clearTimeout(timer);this.pending.delete(requestId);reject(error)}})})
  }
+ async voice(owner:string,input:AnimationLocator,bytes:Uint8Array):Promise<AnimationView>{
+  const selected=this.selection(owner,input),info=inspectVoice(bytes)
+  if(info.seconds>selected.scene.seconds+.05)throw Error('The voice recording is longer than this animation')
+  await this.call('prepare',selected)
+  const takeId=randomUUID(),directory=path.join(this.deps.dataRoot,'animation-voices',selected.artifactId)
+  await fs.mkdir(directory,{recursive:true})
+  if(this.selection(owner,input).artifactId!==selected.artifactId)throw Error('Animation changed while saving voice')
+  await fs.writeFile(path.join(directory,takeId+'.wav'),bytes,{flag:'wx'})
+  return this.call('voice-set',selected,{voice:{artifactId:selected.artifactId,takeId,sha256:createHash('sha256').update(bytes).digest('hex'),...info}})
+ }
+ async keepVoice(owner:string,input:AnimationLocator):Promise<AnimationView>{const selected=this.selection(owner,input);await this.call('prepare',selected);return this.call('voice-keep',selected)}
  async request(owner:string,input:AnimationLocator,method:'prepare'|'render'|'status'|'cancel'):Promise<AnimationView>{
   const selected=this.selection(owner,input)
   const prepared=await this.call('prepare',selected)

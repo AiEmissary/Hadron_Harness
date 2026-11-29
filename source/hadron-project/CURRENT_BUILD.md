@@ -1,3 +1,11 @@
+# Local voice recording over animation — 29 November 2026
+
+The existing animation preview now has Record voice, a three-second countdown, recording while watching the scene, early Stop, playback and retakes. Save exports the voice inside the MP4. Takes stay on D: and are never sent to the providers or source backup. Related scene edits retain the take with a review notice when movement/timing changes. Cancellation, closing the preview and microphone errors preserve the earlier take. See VOICE_RECORDING.md for validation and limitations.
+
+Reopen Hadron through the desktop shortcut after current work ends to load this build. The installer is unchanged. No real microphone, user conversation, provider sign-in or unsent message was used during testing.
+
+---
+
 # Editable local animation — 29 November 2026
 
 The development build now opens editable Remotion/Three.js scenes from chat in the existing visual preview. It carries the current scene through agent and joint-mode switches, exports MP4 through Save, supports cancellation, reuses finished exports and reports interruptions accurately. No project folder is needed for managed animation scenes. See EDITABLE_ANIMATION.md for scope, local runtime requirements and validation limits. Live provider formatting remains a user acceptance check.

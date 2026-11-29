@@ -9,6 +9,8 @@ import {spawn} from 'node:child_process';
 import {createStore,safeId} from './lib/store.mjs';
 import {validateScene} from './lib/scene.mjs';
 import {base,revisionsRoot,jobsRoot,atomicJson} from './lib/paths.mjs';
+import {animationTiming} from './lib/voice.mjs';
+import {readVoice} from './lib/voice-files.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url)),store=createStore(revisionsRoot),artifacts=new Map(),children=new Map();
 const records=path.join(base,'animation-artifacts');
 const ended=state=>['completed','failed','stopped'].includes(state);
@@ -27,7 +29,7 @@ async function receipt(artifact){
  }
  return saved;
 }
-async function view(artifact){const saved=await receipt(artifact);return {id:artifact.id,url:`${origin}/embed/${artifact.capability}`,state:saved.state,stage:saved.stage,progress:saved.progress,error:saved.error};}
+async function view(artifact){const saved=await receipt(artifact);return {id:artifact.id,url:`${origin}/embed/${artifact.capability}${artifact.voice?'?voice='+artifact.voice.takeId:''}`,state:saved.state,stage:saved.stage,progress:saved.progress,error:saved.error,...(artifact.voice?{voice:{id:artifact.voice.takeId,seconds:artifact.voice.seconds,needsReview:!!artifact.voice.needsReview}}:{})};}
 async function handle(command){
  if(closing)throw Error('Animation host is closing');
  const id=safeId(command.artifactId);
@@ -38,12 +40,23 @@ async function handle(command){
   let artifact=artifacts.get(id);
   if(!artifact){
    try{artifact=JSON.parse(await fs.readFile(recordFile(id),'utf8'));if(artifact.id!==id||JSON.stringify(artifact.scope)!==JSON.stringify(scope))throw Error('Animation belongs to another chat');const revision=await store.load(scope,artifact.revisionId);if(JSON.stringify(revision.scene)!==JSON.stringify(scene))throw Error('Saved scene identity changed');}
-   catch(error){if(error.code!=='ENOENT')throw error;const revision=await store.create(scope,scene);artifact={id,scope,revisionId:revision.id,jobId:null};await atomicJson(recordFile(id),artifact);}
+   catch(error){if(error.code!=='ENOENT')throw error;const revision=await store.create(scope,scene);artifact={id,scope,revisionId:revision.id,jobId:null};
+    for(const ancestor of (command.ancestors??[]).slice(0,64)){try{if(!/^[a-f0-9]{64}$/.test(ancestor.artifactId))continue;const previous=JSON.parse(await fs.readFile(recordFile(ancestor.artifactId),'utf8'));if(previous.voice&&JSON.stringify(previous.scope)===JSON.stringify(scope)){await readVoice(base,previous.voice);artifact.voice={...previous.voice,needsReview:!!previous.voice.needsReview||previous.voice.timing!==animationTiming(scene)};break;}}catch{/* A missing earlier recording must not block a new scene. */}}
+    await atomicJson(recordFile(id),artifact);}
    artifact.capability=randomUUID();artifacts.set(id,artifact);
   }
   return view(artifact);
  }
  const artifact=artifacts.get(id);if(!artifact)throw Error('Open the saved animation first');
+ if(command.method==='voice-set'){
+  const saved=await receipt(artifact);if(['queued','running','unknown'].includes(saved.state))throw Error('Stop the current export before changing its voice recording');
+  if(command.voice?.artifactId!==id)throw Error('Voice recording belongs to another scene');
+  await readVoice(base,command.voice);
+  const next={...artifact,voice:{...command.voice,timing:animationTiming(command.scene),needsReview:false},jobId:null};await atomicJson(recordFile(id),next);Object.assign(artifact,next);return view(artifact);
+ }
+ if(command.method==='voice-keep'){
+  if(artifact.voice){const next={...artifact,voice:{...artifact.voice,timing:animationTiming(command.scene),needsReview:false}};await atomicJson(recordFile(id),next);Object.assign(artifact,next);}return view(artifact);
+ }
  if(command.method==='status')return view(artifact);
  if(command.method==='cancel'){
   const saved=await receipt(artifact);
@@ -58,7 +71,8 @@ async function handle(command){
   const saved=await receipt(artifact);
   if(['queued','running','completed','unknown'].includes(saved.state))return view(artifact);
   if(children.size)throw Error('Another animation export is running. Wait for it to finish or stop that export.');
-  const jobId=randomUUID(),directory=path.join(jobsRoot,jobId),job={id:jobId,scope:artifact.scope,revisionId:artifact.revisionId,state:'queued',stage:'Waiting',created:new Date().toISOString()};
+  if(artifact.voice)await readVoice(base,artifact.voice);
+  const jobId=randomUUID(),directory=path.join(jobsRoot,jobId),job={id:jobId,scope:artifact.scope,revisionId:artifact.revisionId,...(artifact.voice?{voice:artifact.voice}:{}),state:'queued',stage:'Waiting',created:new Date().toISOString()};
   await atomicJson(path.join(directory,'request.json'),job);await atomicJson(path.join(directory,'status.json'),job);
   artifact.jobId=jobId;await atomicJson(recordFile(id),artifact);
   const log=await fs.open(path.join(directory,'worker.log'),'a');
@@ -78,7 +92,9 @@ const server=http.createServer(async(request,response)=>{
   response.setHeader('content-security-policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; frame-ancestors file: http://localhost:* http://127.0.0.1:*");
   response.setHeader('x-content-type-options','nosniff');response.setHeader('referrer-policy','no-referrer');response.setHeader('cache-control','no-store');
   const match=pathname.match(/^\/embed\/([a-f0-9-]{36})$/);
-  if(match){const artifact=[...artifacts.values()].find(item=>item.capability===match[1]);if(!artifact)return deny();const revision=await store.load(artifact.scope,artifact.revisionId);const encoded=Buffer.from(JSON.stringify(revision.scene)).toString('base64');response.setHeader('content-type','text/html');return response.end((await fs.readFile(path.join(root,'dist','embed.html'),'utf8')).replace('__SCENE_DATA__',encoded));}
+  if(match){const artifact=[...artifacts.values()].find(item=>item.capability===match[1]);if(!artifact)return deny();const revision=await store.load(artifact.scope,artifact.revisionId);const encoded=Buffer.from(JSON.stringify({scene:revision.scene,voice:artifact.voice?`/voice/${artifact.capability}/${artifact.voice.takeId}.wav`:null})).toString('base64');response.setHeader('content-type','text/html');return response.end((await fs.readFile(path.join(root,'dist','embed.html'),'utf8')).replace('__SCENE_DATA__',encoded));}
+  const audio=pathname.match(/^\/voice\/([a-f0-9-]{36})\/([a-f0-9-]{36})\.wav$/);
+  if(audio){const artifact=[...artifacts.values()].find(item=>item.capability===audio[1]&&item.voice?.takeId===audio[2]);if(!artifact)return deny();const bytes=await readVoice(base,artifact.voice);const range=request.headers.range?.match(/^bytes=(\d+)-(\d*)$/);if(range){const start=Number(range[1]),end=Math.min(bytes.length-1,range[2]?Number(range[2]):bytes.length-1);if(start>end||start>=bytes.length){response.writeHead(416,{'content-range':`bytes */${bytes.length}`});return response.end();}response.writeHead(206,{'content-type':'audio/wav','accept-ranges':'bytes','content-range':`bytes ${start}-${end}/${bytes.length}`,'content-length':end-start+1});return response.end(bytes.subarray(start,end+1));}response.writeHead(200,{'content-type':'audio/wav','accept-ranges':'bytes','content-length':bytes.length});return response.end(bytes);}
   if(!/^\/assets\/[a-zA-Z0-9_.-]+\.(js|css)$/.test(pathname))return deny();
   const bytes=await fs.readFile(path.join(root,'dist',pathname.slice(1)));response.setHeader('content-type',pathname.endsWith('.js')?'text/javascript':'text/css');response.end(bytes);
  }catch{deny();}

@@ -4,20 +4,25 @@ import path from 'node:path';
 import os from 'node:os';
 import {spawn} from 'node:child_process';
 import {createRequire} from 'node:module';
+import {encodeVoice} from './animation/lib/voice.mjs';
 const require=createRequire(import.meta.url),root=path.resolve(import.meta.dirname,'..');
 const profile=await fs.mkdtemp(path.join(os.tmpdir(),'hadron-desktop-smoke-animation-'));
 const dataRoot=path.join('D:/Hadron-Video/temp',path.basename(profile));
 await fs.mkdir(dataRoot,{recursive:true});
+const voiceMode=process.argv.includes('--voice');
+if(voiceMode){await fs.copyFile(path.join(root,'electron/fixtures/voiceScenario.cjs'),path.join(profile,'voice-scenario.cjs'));const samples=Float32Array.from({length:48000*16},(_,i)=>Math.sin(i/48000*Math.PI*2*440)*(.2+.15*Math.sin(i/48000*Math.PI*6)));await fs.writeFile(path.join(profile,'fake-microphone.wav'),encodeVoice([samples],48000));}
 await build({entryPoints:[path.join(root,'electron/fixtures/animationWorkspace.tsx')],outfile:path.join(profile,'renderer.js'),bundle:true,platform:'browser',format:'iife',jsx:'automatic'});
 await build({stdin:{contents:`export {HadronAnimationHost} from './electron/hadronAnimationHost.ts';export {WindowsOwnedWorkerHost} from './server/auth/windowsOwnedWorker.ts';`,resolveDir:root,loader:'ts'},outfile:path.join(profile,'host.cjs'),bundle:true,platform:'node',format:'cjs'});
 await fs.writeFile(path.join(profile,'index.html'),'<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="renderer.css"><style>html,body,#root{height:100%;margin:0;font:14px Arial;color:#294253}#root{padding:12px;box-sizing:border-box;background:#e7eef2}</style><div id="root"></div><script src="renderer.js"></script>');
-await fs.writeFile(path.join(profile,'preload.cjs'),`const{contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('electronAPI',{animation:Object.fromEntries(['prepare','render','status','cancel','save'].map(method=>[method,input=>ipcRenderer.invoke('animation:'+method,input)])),fixtureCheckpoint:chat=>ipcRenderer.invoke('fixture:checkpoint',chat)});`);
+await fs.writeFile(path.join(profile,'preload.cjs'),`const{contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('electronAPI',{animation:{...Object.fromEntries(['prepare','render','status','cancel','save'].map(method=>[method,input=>ipcRenderer.invoke('animation:'+method,input)])),voice:(input,bytes)=>ipcRenderer.invoke('animation:voice',input,bytes),keepVoice:input=>ipcRenderer.invoke('animation:keep-voice',input)},fixtureCheckpoint:chat=>ipcRenderer.invoke('fixture:checkpoint',chat)});`);
 await fs.writeFile(path.join(profile,'main.cjs'),`const {app,BrowserWindow,ipcMain}=require('electron');const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto');const {HadronAnimationHost,WindowsOwnedWorkerHost}=require('./host.cjs');
 app.setPath('userData',${JSON.stringify(path.join(profile,'user-data'))});let win,chat,host,saved=0,sourceScopes=[];const report={success:false,providerRequests:0};const timeout=setTimeout(()=>{void fs.writeFile(${JSON.stringify(path.join(profile,'failure.json'))},JSON.stringify({error:'Animation audit timed out'})).then(()=>app.exit(1))},180000);
+${voiceMode?`app.commandLine.appendSwitch('use-fake-device-for-media-stream');app.commandLine.appendSwitch('use-fake-ui-for-media-stream');app.commandLine.appendSwitch('use-file-for-fake-audio-capture',${JSON.stringify(path.join(profile,'fake-microphone.wav'))});`:''}
 app.whenReady().then(async()=>{try{
  host=new HadronAnimationHost({runtime:'D:/Hadron-Video/runtime/animation',dataRoot:${JSON.stringify(dataRoot)},executable:process.execPath,load:(owner,id)=>owner==='fixture-owner'&&chat?.id===id?{chat}:null,worker:options=>new WindowsOwnedWorkerHost(${JSON.stringify(path.join(root,'vendor/hadron-worker'))},${JSON.stringify(profile)},crypto.randomUUID()).run(options)});
  const trusted=event=>{if(event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame)throw Error('Untrusted fixture caller')};
  ipcMain.handle('fixture:checkpoint',(event,value)=>{trusted(event);chat=structuredClone(value)});
+ ipcMain.handle('animation:voice',(event,input,bytes)=>{trusted(event);return host.voice('fixture-owner',input,bytes)});ipcMain.handle('animation:keep-voice',(event,input)=>{trusted(event);return host.keepVoice('fixture-owner',input)});
  for(const method of ['prepare','render','status','cancel'])ipcMain.handle('animation:'+method,async(event,input)=>{trusted(event);return host.request('fixture-owner',input,method)});
  ipcMain.handle('animation:save',async(event,input)=>{trusted(event);const file=await host.video('fixture-owner',input);await fs.copyFile(file,path.join(${JSON.stringify(profile)},'saved-animation.mp4'));saved++;return {cancelled:false}});
  win=new BrowserWindow({show:false,width:1440,height:940,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,offscreen:true}});win.webContents.setBackgroundThrottling(false);
@@ -38,11 +43,13 @@ app.whenReady().then(async()=>{try{
  report.previewBounds=await run("(()=>{const r=document.querySelector('iframe').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}})()");if(report.previewBounds.height<180)throw Error('Animation has no visible area');win.webContents.invalidate();await new Promise(r=>setTimeout(r,400));
  await fs.writeFile(path.join(__dirname,'chat-preview.png'),(await win.webContents.capturePage()).toPNG());
  await frame.executeJavaScript("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");await wait("!document.querySelector('[aria-label=\\"Visual preview\\"]')",'Escape closes embedded preview');report.escapeFromPlayer=true;await run("document.querySelector('.hadron-v2-visual-link').click()");await wait("!!document.querySelector('iframe') && !document.querySelector('button[aria-label=\\"Save visual\\"]').disabled",'reopened preview');
+ ${voiceMode?`await require('./voice-scenario.cjs').record({win,run,wait,host,getChat:()=>chat,report,profile:__dirname,dataRoot:${JSON.stringify(dataRoot)}});`:''}
  await run("document.querySelector('button[aria-label=\\"Save visual\\"]').click()");
  for(let i=0;i<600&&saved===0;i++)await new Promise(r=>setTimeout(r,100));if(saved!==1)throw Error('Single Save did not export and save the verified MP4');report.savedOnce=true;
  const firstPreview=await run("document.querySelector('iframe').src");await run("window.animationFixture.session.dispatch({type:'configure',chatId:'animation-test-chat',agent:'b'})");
  await send('Make it blue and move faster.');await wait("document.querySelectorAll('article.assistant').length===2",'second reply');
  await wait("!!document.querySelector('iframe') && document.querySelector('iframe').src!=="+JSON.stringify(firstPreview)+" && !document.querySelector('button[aria-label=\\"Save visual\\"]').disabled",'replacement preview');
+ ${voiceMode?`await require('./voice-scenario.cjs').edited({win,run,wait,host,getChat:()=>chat,report});`:''}
  await run("document.querySelector('button[aria-label=\\"Save visual\\"]').click()");await wait("!!document.querySelector('button[aria-label=\\"Stop animation export\\"]')",'cancel action');await run("document.querySelector('button[aria-label=\\"Stop animation export\\"]').click()");await wait("!!document.querySelector('button[aria-label=\\"Save visual\\"]') && document.querySelector('[aria-label=\\"Visual preview\\"]').textContent.includes('Not finished')",'cancelled export');if(saved!==1)throw Error('Cancelled export opened Save');report.cancelledExport=true;
  const secondPreview=await run("document.querySelector('iframe').src");await run("window.animationFixture.session.dispatch({type:'configure',chatId:'animation-test-chat',workType:'together'})");
  await send('Add a completion badge.');await wait("document.querySelectorAll('article.assistant').length===3",'joint reply');
