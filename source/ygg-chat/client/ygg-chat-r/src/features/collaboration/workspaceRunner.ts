@@ -1,6 +1,7 @@
 import {workspaceMessagePath,type UnifiedWorkspaceAction,type UnifiedWorkspaceState,type WorkspaceChat,type WorkspaceMessage} from './unifiedWorkspace'
-import {composeSharedContext} from './attachmentContext'
+import {composeSharedContext,withSharedInstructions} from './attachmentContext'
 import {WORKSPACE_VISUAL_INSTRUCTION} from './workspaceVisuals'
+import {animationBlocks,WORKSPACE_ANIMATION_INSTRUCTION,ANIMATION_DOCUMENT_NAME} from '../../../../../shared/hadronAnimation'
 import {parseHadronImages,type HadronImage} from '../../../../../shared/hadronImages'
 
 /** Names of large documents listed in a saved shared context (see composeSharedContext). */
@@ -48,17 +49,25 @@ export class WorkspaceRunner {
   if(Object.values(state.chats).some(other=>other.id!==chat.id&&other.jobState!=='idle'&&(other.workType!=='individual'||chat.workType!=='individual'||other.agent===chat.agent)))throw Error('One of these agents already has work in progress')
   // Large documents belong to the chat, so branches and follow-ups keep them; pictures and short files stay with their own message.
   const searchable=(chat.attachments??[]).filter(file=>file.searchable)
-  const context=source?.role==='user'&&source.context?source.context:composeSharedContext([chat.instructions??'',WORKSPACE_VISUAL_INSTRUCTION].filter(Boolean).join('\n\n'),branch?searchable:chat.attachments??[])
-  // An alternative question is a sibling of the original, not a repeated follow-up beneath it.
   const parentId=source?(source.role==='user'?source.parentId:source.id):chat.selectedId
-  const id=this.deps.id(),answerId=this.deps.id(),question:WorkspaceMessage={id:this.deps.id(),parentId,role:'user',text,state:'completed',...(context?{context}:{})}
   const path=workspaceMessagePath({...chat,selectedId:parentId})
+  const currentAnimation=path.flatMap(message=>message.role==='assistant'&&message.state==='completed'?animationBlocks(message.text):[]).at(-1)
+  const baseContext=source?.role==='user'&&source.context?source.context:composeSharedContext([chat.instructions??'',WORKSPACE_VISUAL_INSTRUCTION].filter(Boolean).join('\n\n'),branch?searchable:chat.attachments??[])
+  const wantsAnimation=!!currentAnimation||/\b(?:animat\w*|video|clip|motion|3d|2d|walk\w*|bounc\w*|rotat\w*|spinn\w*)\b/i.test(text)
+  const context=wantsAnimation?withSharedInstructions(baseContext,WORKSPACE_ANIMATION_INSTRUCTION,WORKSPACE_ANIMATION_INSTRUCTION):baseContext
+  // An alternative question is a sibling of the original, not a repeated follow-up beneath it.
+  const id=this.deps.id(),answerId=this.deps.id(),question:WorkspaceMessage={id:this.deps.id(),parentId,role:'user',text,state:'completed',...(context?{context}:{})}
   // A reused question sends exactly the large documents its saved context names, so the agent is never told about a document it cannot read.
   const documents=(source?.role==='user'&&source.context?largeDocumentNames(source.context).map(name=>{
    const file=searchable.find(item=>item.name===name)
    if(!file)throw Error(`Attach "${name}" again to use it on this branch. It is no longer attached to this chat.`)
    return file
   }):searchable).map(file=>({name:file.name,text:file.text}))
+  if(currentAnimation){
+   if(documents.some(document=>document.name===ANIMATION_DOCUMENT_NAME))throw Error(`Rename the attachment "${ANIMATION_DOCUMENT_NAME}"; that name is reserved for the saved animation.`)
+   // Line-addressable JSON lets document_read page through larger scenes.
+   documents.push({name:ANIMATION_DOCUMENT_NAME,text:JSON.stringify(currentAnimation.scene,null,2)})
+  }
   const attached=parseHadronImages(branch?(source?.role==='user'?source.images:[]) : (chat.attachments??[]).flatMap(file=>file.image?[file.image]:[]))
   if(attached.length)question.images=attached
   const images=parseHadronImages([...new Map([...path.flatMap(message=>message.images??[]),...attached].map(image=>[image.id,image])).values()])

@@ -4,6 +4,7 @@ import {hadronDiagnosticDirectory,hadronIsolatedTestProfile} from './hadronBoots
 import {completionAlertText,type CompletionAlert} from '../../../shared/hadronCompletion.js'
 import {RememberedFolders} from '../server/hadronTools/rememberedFolders.js'
 import {workspaceArchiveHost} from '../server/hadronTools/workspaceArchive.js'
+import {HadronAnimationHost} from './hadronAnimationHost.js'
 import {diagnosticRecorder} from './hadronDiagnosticBootstrap.js'
 import {recycleBinHost} from '../server/hadronTools/recycleBin.js'
 import {contextCopyHost} from '../server/hadronTools/contextCopy.js'
@@ -1383,7 +1384,7 @@ app.on('before-quit', event => {
   // has closed. Repeated Quit cannot bypass this current-host worker join.
   if(!codexShutdownFinished){
     event.preventDefault()
-    codexShutdown??=Promise.all([hadronCodex?.shutdown(),getClaudeRuntime()?.shutdown()]).then(()=>{})
+    codexShutdown??=Promise.all([hadronCodex?.shutdown(),getClaudeRuntime()?.shutdown(),animationHost.shutdown()]).then(()=>{})
     void codexShutdown.then(()=>{if(!codexShutdownFinished){codexShutdownFinished=true;app.quit()}})
     return
   }
@@ -1438,6 +1439,7 @@ authHandle('auth:logout', async () => {
   // console.log('[Electron IPC] auth:logout called')
   cancelAppLogin()
   hadronCodex?.cancelJobs();getClaudeRuntime()?.cancelJobs();desktopCollaborationHost.allowedClaudeModels.clear();desktopContinuousHost.service?.stopAll();desktopCollaborationHost.allowedModels.clear(); collaborationAccess.revoke()
+  await animationHost.shutdown()
   return disconnectAuth('app')
 })
 
@@ -1505,6 +1507,23 @@ projectCheckHost.install(async(root,files,signal,kind,approval)=>{
   return {code:result.code,output:result.text}
 })
 const workspaceArchive=()=>{if(!workspaceArchiveHost.service)throw Error('Saved workspace unavailable');return workspaceArchiveHost.service}
+const animationHost=new HadronAnimationHost({runtime:'D:\\Hadron-Video\\runtime\\animation',
+ dataRoot:path.join('D:\\Hadron-Video','workspaces',hashBytes('sha256').update(app.getPath('userData')).digest('hex').slice(0,24)),executable:process.execPath,
+ load:(owner,id)=>workspaceArchive().load(owner,id),worker:options=>new WindowsOwnedWorkerHost(app.isPackaged?path.join(process.resourcesPath,'hadron-worker'):path.resolve(__dirname,'..','vendor','hadron-worker'),app.getPath('userData'),executionStartup.workerEpochId()).run(options)})
+for(const method of ['prepare','render','status','cancel'] as const)authHandle('animation:'+method,async(_event,input:import('../../../shared/hadronAnimation.js').AnimationLocator)=>{
+ const owner=projectDraftOwner(),result=await animationHost.request(owner,input,method)
+ if(projectDraftOwner()!==owner)throw Error('Animation account changed')
+ return result
+})
+authHandle('animation:save',async(_event,input:import('../../../shared/hadronAnimation.js').AnimationLocator)=>{
+ const owner=projectDraftOwner();await animationHost.video(owner,input)
+ const selected=await dialog.showSaveDialog(mainWindow!,{title:'Save animation video',defaultPath:'hadron-animation.mp4',filters:[{name:'MP4 video',extensions:['mp4']}]})
+ if(selected.canceled||!selected.filePath)return {cancelled:true}
+ if(projectDraftOwner()!==owner)throw Error('Animation account changed')
+ const source=await animationHost.video(owner,input),temporary=selected.filePath+'.'+crypto.randomUUID()+'.tmp'
+ try{await fs.promises.copyFile(source,temporary,fs.constants.COPYFILE_EXCL);await fs.promises.rename(temporary,selected.filePath)}finally{await fs.promises.unlink(temporary).catch(()=>{})}
+ return {cancelled:false}
+})
 authHandle('workspace-archive:load',(_event,id:string)=>workspaceArchive().load(projectDraftOwner(),id))
 authHandle('workspace-archive:save',(_event,chat:import('../src/features/collaboration/unifiedWorkspace.js').WorkspaceChat,revision:number)=>workspaceArchive().save(projectDraftOwner(),chat,revision))
 authHandle('workspace-archive:copy-new',(_event,input:import('../server/hadronTools/workspaceArchive.js').NewSelectionDestination)=>{if(!workspaceArchiveHost.copyNew)throw Error('New destination unavailable');return workspaceArchiveHost.copyNew(projectDraftOwner(),input)})

@@ -5,6 +5,43 @@ import {individualWorkspaceTransport} from './workspaceIndependentTransport'
 import {blankWorkspaceChat,initialUnifiedWorkspace,unifiedWorkspaceReducer as reduce,workspaceMessagePath,workspaceTranscriptPath} from './unifiedWorkspace'
 import type {JobReference} from './independentJobController'
 import {fixtureImage} from '../../../../../shared/__fixtures__/hadronImage'
+import {fixtureAnimationReply,fixtureAnimation} from '../../../../../shared/__fixtures__/hadronAnimation'
+import {ANIMATION_DOCUMENT_NAME,WORKSPACE_ANIMATION_INSTRUCTION} from '../../../../../shared/hadronAnimation'
+import {composeSharedContext,withSharedInstructions} from './attachmentContext'
+import {workspaceHandoverContext} from './workspaceContext'
+
+it('summarises saved animation recipes in handovers while the exact scene travels as a document',()=>{
+ const text=workspaceHandoverContext([{id:'old-instructions',parentId:null,role:'user',state:'completed',text:'Create an animation',context:composeSharedContext(WORKSPACE_ANIMATION_INSTRUCTION,[{id:'source',name:'Source.txt',text:'Retained source'}])},{id:'scene',parentId:'old-instructions',role:'assistant',agent:'a',state:'completed',text:fixtureAnimationReply}], 'Please edit the saved scene.','b')
+ expect(text).toContain('Blue ball');expect(text).toContain('saved')
+ expect(text).not.toContain('"tracks"');expect(text).not.toContain('```hadron-animation')
+ expect(text).not.toContain(WORKSPACE_ANIMATION_INSTRUCTION);expect(text).not.toContain('For an animation or short video request');expect(text).toContain('Retained source')
+})
+
+it('keeps the attachment envelope valid while replacing host instructions',()=>{
+ const original=composeSharedContext('Previous instruction',[{id:'file',name:'Source.txt',text:'full source',searchable:true}])
+ const result=withSharedInstructions(original,'New instruction','Previous instruction')
+ expect(JSON.parse(result).branchContext).toBe('New instruction')
+ expect(JSON.parse(result).files[0].name).toBe('Source.txt')
+})
+it('carries only the selected saved scene through agent and joint switches, without a folder',async()=>{
+ const f=fixture();f.deps.dispatch({type:'draft',chatId:'a',text:'Create an animation'})
+ await f.runner.send();expect(f.request().question.context).toContain(WORKSPACE_ANIMATION_INSTRUCTION)
+ f.emit({text:fixtureAnimationReply,state:'completed'});const original=f.state().chats.a.selectedId!
+ f.deps.dispatch({type:'configure',chatId:'a',agent:'b',models:{b:{provider:'claudecode',modelName:'sonnet'}}})
+ f.deps.dispatch({type:'draft',chatId:'a',text:'Make it faster'});await f.runner.send()
+ expect(f.request().folder).toBeUndefined();expect(f.request().permission).toBe('chat')
+ const sceneDocument=f.request().documents?.find(item=>item.name===ANIMATION_DOCUMENT_NAME)?.text
+ expect(JSON.parse(sceneDocument!)).toEqual(fixtureAnimation);expect(sceneDocument).toContain('\n')
+ f.emit({text:fixtureAnimationReply.replace('#3575b9','#ff0000'),state:'completed'})
+ f.deps.dispatch({type:'configure',chatId:'a',workType:'together'})
+ f.deps.dispatch({type:'select-message',chatId:'a',id:original});f.deps.dispatch({type:'draft',chatId:'a',text:'Add a label on the original branch'})
+ await f.runner.send();expect(f.request().documents?.at(-1)?.text).toContain('#3575b9');expect(f.request().documents?.at(-1)?.text).not.toContain('#ff0000')
+ f.emit({text:'Finished',state:'completed'})
+ f.deps.dispatch({type:'open',chat:blankWorkspaceChat('project','new-animation-chat')})
+ f.deps.dispatch({type:'configure',chatId:'new-animation-chat',models:{a:{provider:'openaichatgpt',modelName:'model'}}})
+ f.deps.dispatch({type:'draft',chatId:'new-animation-chat',text:'Hello'});await f.runner.send()
+ expect(f.request().documents?.some(item=>item.name===ANIMATION_DOCUMENT_NAME)).toBeFalsy()
+})
 it('does not include a picture from a sibling branch, and preserves the draft when the selected branch has too many pictures',async()=>{
  const f=fixture();await f.runner.send();f.emit({text:'Starting point.',state:'completed'})
  const branchPoint=f.state().chats.a.selectedId!

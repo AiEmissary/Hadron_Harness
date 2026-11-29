@@ -8,3 +8,12 @@ export function composeSharedContext(branchContext: string, attachments: readonl
   if (context.length > PROPOSAL_CONTEXT_MAX_CHARS) throw new Error('The files and branch text exceed the current shared-context limit. Remove a file or choose a shorter branch.')
   return context
 }
+
+/** Append host instructions without corrupting the saved attachment envelope. */
+export function withSharedInstructions(context:string,instructions:string,previous=''):string{
+ let parsed:any
+ try{parsed=JSON.parse(context)}catch{/* Plain context is also supported. */}
+ const append=(text:string)=>[previous?text.replace(previous,''):text,instructions].filter(Boolean).join('\n\n')
+ const result=parsed&&typeof parsed.branchContext==='string'&&Array.isArray(parsed.files)?JSON.stringify({...parsed,branchContext:append(parsed.branchContext)}):append(context)
+ return composeSharedContext(result,[])
+}

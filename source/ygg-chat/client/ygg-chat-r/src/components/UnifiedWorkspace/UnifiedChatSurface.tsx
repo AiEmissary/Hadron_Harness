@@ -201,9 +201,9 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
       {!message.activity?.length?<p>Waiting for the provider to report progress.</p>:<ul>{message.activity.map((item,index)=><li key={index}>{item.time&&Number.isFinite(Date.parse(item.time))&&<time dateTime={item.time}>{new Date(item.time).toLocaleTimeString()} · </time>}{item.label}{!item.label.endsWith(item.state)?` · ${item.state}`:''}</li>)}</ul>}
      </details>}
      {message.state==='running'&&<span role='status' className='hadron-v2-working'>{chat.jobState==='unknown'?'Checking saved task…':'Working…'}</span>}
-     {(message.state==='failed'||message.role==='assistant'&&message.state==='completed'&&isHadronIncompleteRecord(message.text))&&<strong role='status' className='hadron-v2-not-finished'>{message.state==='failed'&&message.id===path.at(-1)?.id&&props.error?.startsWith(HADRON_NEEDS_USER_PREFIX)?'Waiting for your answer':message.state==='failed'&&message.id===path.at(-1)?.id&&props.error?.startsWith('Partly done')?'Partly done':'Not finished'}</strong>}
+     {(message.state==='failed'||message.role==='assistant'&&message.state==='completed'&&(isHadronIncompleteRecord(message.text)||workspaceVisuals(message.text).some(visual=>visual.error)))&&<strong role='status' className='hadron-v2-not-finished'>{message.state==='failed'&&message.id===path.at(-1)?.id&&props.error?.startsWith(HADRON_NEEDS_USER_PREFIX)?'Waiting for your answer':message.state==='failed'&&message.id===path.at(-1)?.id&&props.error?.startsWith('Partly done')?'Partly done':'Not finished'}</strong>}
      {message.state==='stopped'&&<strong role='status' className='hadron-v2-not-finished'>Not finished · Stopped</strong>}
-     {message.role==='assistant'&&message.state==='completed'&&message.id===path.at(-1)?.id&&!isHadronIncompleteRecord(message.text)&&<strong role='status' className='hadron-v2-done'>✓ Done</strong>}
+     {message.role==='assistant'&&message.state==='completed'&&message.id===path.at(-1)?.id&&!isHadronIncompleteRecord(message.text)&&!workspaceVisuals(message.text).some(visual=>visual.error)&&<strong role='status' className='hadron-v2-done'>✓ Done</strong>}
      </>}
     </article>)}
    </div>
@@ -230,7 +230,7 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
    </div>
   </section>
   <section className='hadron-v2-tree' aria-label='Conversation tree'>
-   {visibleVisuals.length>0&&<WorkspaceVisualPreview visuals={visibleVisuals} onClose={()=>setVisualMessage(null)}/>}
+   {visibleVisuals.length>0&&<WorkspaceVisualPreview visuals={visibleVisuals} chatId={chat.id} messageId={visualMessage!} onClose={()=>setVisualMessage(null)}/>}
    {!!chat.messages.length&&<div className='hadron-v2-tree-controls' aria-label='Tree zoom'><button aria-label='Zoom tree out' title='Zoom out' onClick={()=>zoomTree(treeZoom/1.2)}>−</button><button aria-label='Reset tree view' title='Reset zoom and position' onClick={()=>{setTreeZoom(1);moveTreeTo({x:0,y:0})}}>{Math.round(treeZoom*100)}%</button><button aria-label='Zoom tree in' title='Zoom in' onClick={()=>zoomTree(treeZoom*1.2)}>+</button></div>}
    <input className='hadron-v2-search' aria-label='Search messages' placeholder='Search messages' value={search} onChange={event=>setSearch(event.target.value)} onKeyDown={event=>{
     if(event.key!=='Enter'||!search.trim())return
@@ -261,10 +261,10 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
       props.onSelection(chat.messages.filter(message=>{const point=layout.points.get(message.id)!;return point.x+80>=left&&point.x-80<=right&&point.y+30>=top&&point.y-30<=bottom}).map(message=>message.id))
      }} onPointerCancel={()=>{drag.current=null;setSelection(null)}}>
      {nodes.filter(node=>node.parentId).map(node=>{const parent=layout.points.get(node.parentId!)!,child=layout.points.get(node.id)!;return <path key={node.id} d={`M ${parent.x*treeZoom} ${(parent.y+30)*treeZoom} V ${(parent.y+child.y)/2*treeZoom} H ${child.x*treeZoom} V ${(child.y-30)*treeZoom}`} fill='none' stroke='#81afbf' strokeWidth={2*treeZoom}/>})}
-     {chat.messages.map((message,index)=>{const point=layout.points.get(message.id)!;return <foreignObject key={message.id} x={(point.x-80)*treeZoom} y={(point.y-30)*treeZoom} width={160*treeZoom} height={74*treeZoom} style={{overflow:'visible'}}>
+     {chat.messages.map((message,index)=>{const point=layout.points.get(message.id)!,preview=message.role==='assistant'?workspaceVisualText(message.text)||(workspaceVisuals(message.text)[0]?.title??''):message.text;return <foreignObject key={message.id} x={(point.x-80)*treeZoom} y={(point.y-30)*treeZoom} width={160*treeZoom} height={74*treeZoom} style={{overflow:'visible'}}>
       <div className='hadron-v2-tree-item' onContextMenu={event=>openContext(event,message,false)} data-search-match={!!search.trim()&&message.text.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())}>
       {toolbar(message)}
-      <button className='hadron-v2-tree-node' style={{background:colorAt(index),'--branch-color':colorAt(index)} as React.CSSProperties} aria-label={`Select branch: ${message.text.slice(0,60)}`} aria-pressed={chat.selectedId===message.id||props.selectedIds?.has(message.id)} onClick={event=>selectNode(message.id,event.ctrlKey||event.metaKey||event.shiftKey)}>{message.role==='assistant'&&(message.state==='failed'||message.state==='stopped'||isHadronIncompleteRecord(message.text))&&<strong>Not finished · </strong>}{message.text||(message.state==='running'?'Working…':'No answer text')}</button>
+      <button className='hadron-v2-tree-node' style={{background:colorAt(index),'--branch-color':colorAt(index)} as React.CSSProperties} aria-label={`Select branch: ${preview.slice(0,60)}`} aria-pressed={chat.selectedId===message.id||props.selectedIds?.has(message.id)} onClick={event=>selectNode(message.id,event.ctrlKey||event.metaKey||event.shiftKey)}>{message.role==='assistant'&&(message.state==='failed'||message.state==='stopped'||isHadronIncompleteRecord(message.text))&&<strong>Not finished · </strong>}{preview||(message.state==='running'?'Working…':'No answer text')}</button>
       </div>
      </foreignObject>})}
      {selection&&<rect x={Math.min(selection.x,selection.endX)*treeZoom} y={Math.min(selection.y,selection.endY)*treeZoom} width={Math.abs(selection.x-selection.endX)*treeZoom} height={Math.abs(selection.y-selection.endY)*treeZoom} fill='#4a90d922' stroke='#4a90d9' strokeWidth={treeZoom} pointerEvents='none'/>}

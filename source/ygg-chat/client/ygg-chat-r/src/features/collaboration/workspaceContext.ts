@@ -1,5 +1,7 @@
 import type {WorkspaceMessage} from './unifiedWorkspace'
 import {WORKSPACE_VISUAL_INSTRUCTION} from './workspaceVisuals'
+import {animationExcerpt,WORKSPACE_ANIMATION_INSTRUCTION} from '../../../../../shared/hadronAnimation'
+import {withSharedInstructions} from './attachmentContext'
 
 const OMITTED='[Earlier conversation was reduced to fit this request. This is an excerpt, not a complete history or a summary. All originals remain saved in Hadron. Do not infer omitted details.]'
 const visualExcerpt=(text:string,keepSvg:boolean)=>text
@@ -12,11 +14,13 @@ export function workspaceHandoverContext(path:WorkspaceMessage[],current:string,
  if(current.length>limit)throw Error('The new attachments and instructions exceed this request’s limit. Attach a folder instead of supplying all file text.')
  const identity=(message:WorkspaceMessage)=>message.role==='assistant'&&(message.provider||message.modelName)?`[${message.agent==='both'?'Combined reply; synthesis: ':''}${message.provider==='openaichatgpt'?'ChatGPT (OpenAI)':message.provider==='claudecode'?'Claude (Anthropic)':'provider not recorded'} · ${message.modelName??'model not recorded'}] `:''
  const render=(message:WorkspaceMessage,text=message.text,context=message.context)=>`${message.role==='user'?'You':message.agent==='both'?'Agents A and B':'Agent '+(message.agent??agent).toUpperCase()}: ${identity(message)}${text}${context?'\nAttached context: '+context:''}${message.note?'\nUser note: '+message.note:''}`
- const full=[...path.map(message=>render(message)),current].filter(Boolean).join('\n\n')
+ const excerpt=(message:WorkspaceMessage)=>message.role==='assistant'?animationExcerpt(message.text):message.text
+ const historicalContext=(context?:string)=>context?withSharedInstructions(context,'',WORKSPACE_ANIMATION_INSTRUCTION):context
+ const full=[...path.map(message=>render(message,excerpt(message),historicalContext(message.context))),current].filter(Boolean).join('\n\n')
  if(full.length<=limit)return full
  const budget=limit-current.length-(current?2:0)
  if(budget<OMITTED.length+4)return current
- const entries=path.map((message,index)=>render(message,visualExcerpt(message.text,index===path.length-1),message.context?.replace(WORKSPACE_VISUAL_INSTRUCTION,'').trim()))
+ const entries=path.map((message,index)=>render(message,visualExcerpt(excerpt(message),index===path.length-1),historicalContext(message.context)?.replace(WORKSPACE_VISUAL_INSTRUCTION,'').trim()))
  const first=path[0]?.role==='user'?clip(entries[0],Math.min(1200,Math.floor(budget/4))):''
  let remaining=budget-OMITTED.length-(first?first.length+4:2)
  const recent:string[]=[]

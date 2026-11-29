@@ -1,3 +1,11 @@
+# Editable local animation — 29 November 2026
+
+The development build now opens editable Remotion/Three.js scenes from chat in the existing visual preview. It carries the current scene through agent and joint-mode switches, exports MP4 through Save, supports cancellation, reuses finished exports and reports interruptions accurately. No project folder is needed for managed animation scenes. See EDITABLE_ANIMATION.md for scope, local runtime requirements and validation limits. Live provider formatting remains a user acceptance check.
+
+Reopen through the existing desktop shortcut after current work ends to load the update. The installer is unchanged; no real chat, draft, sign-in or user task was replayed.
+
+---
+
 # Continuous debate and source checks — 27 November 2026
 
 Added opposing-role defaults, provider/model provenance on continuous transcript and cross-mode handover messages, required source-check attempts, and one final peer checking pass before pausing. Unresolved concerns are retained and are not labelled consensus. Current help is updated. See CONTINUOUS_DEBATE_CHECKS.md for exact rules and limitations.

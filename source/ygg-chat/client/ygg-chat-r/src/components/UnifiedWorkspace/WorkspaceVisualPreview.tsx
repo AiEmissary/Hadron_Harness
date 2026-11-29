@@ -1,16 +1,70 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
-import {X,Download} from 'lucide-react'
+import {X,Download,Square} from 'lucide-react'
 import {safeWorkspaceSvg,type WorkspaceVisual} from '../../features/collaboration/workspaceVisuals'
+import type {AnimationLocator,AnimationView} from '../../../../../shared/hadronAnimation'
 
-export function WorkspaceVisualPreview({visuals,onClose}:{visuals:WorkspaceVisual[];onClose():void}){
+export function WorkspaceVisualPreview({visuals,onClose,chatId,messageId}:{visuals:WorkspaceVisual[];onClose():void;chatId?:string;messageId?:string}){
  const [index,setIndex]=useState(0),close=useRef<HTMLButtonElement>(null)
+ const frame=useRef<HTMLIFrameElement>(null)
+ const [savedAnimation,storeAnimation]=useState<{key:string;value:AnimationView}|null>(null),[animationError,setAnimationError]=useState(''),[saving,setSaving]=useState(false)
+ const saveWhenReady=useRef(false),active=useRef('')
  useEffect(()=>setIndex(0),[visuals[0]?.source])
  const visual=visuals[index]??visuals[0]
- const prepared=useMemo(()=>{try{const source=visual.kind==='svg'?safeWorkspaceSvg(visual.source):visual.source;return {source,url:visual.kind==='svg'?'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(source):source,error:''}}catch(error){return {source:'',url:'',error:(error as Error).message}}},[visual])
+ const identity=`${chatId}:${messageId}:${visual.source}`
+ active.current=identity
+ const animation=savedAnimation?.key===identity?savedAnimation.value:null
+ const setAnimation=(value:AnimationView|null)=>storeAnimation(value?{key:identity,value}:null)
+ useEffect(()=>{
+  if(!animation?.url)return
+  const origin=new URL(animation.url).origin
+  const escape=(event:MessageEvent)=>{if(event.source===frame.current?.contentWindow&&event.origin===origin&&event.data?.type==='hadron-animation-close')onClose()}
+  window.addEventListener('message',escape);return()=>window.removeEventListener('message',escape)
+ },[animation?.url,onClose])
+ const prepared=useMemo(()=>{try{if(visual.error)throw Error(visual.error);const source=visual.kind==='svg'?safeWorkspaceSvg(visual.source):visual.source;return {source,url:visual.kind==='svg'?'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(source):source,error:''}}catch(error){return {source:'',url:'',error:(error as Error).message}}},[visual])
+ const locator:AnimationLocator|undefined=chatId&&messageId?{chatId,messageId,index:visual.animationIndex??0}:undefined
+ useEffect(()=>{
+  setAnimation(null);setAnimationError('');saveWhenReady.current=false;setSaving(false)
+  if(visual.kind!=='animation'||visual.error)return
+  const api=window.electronAPI?.animation
+  if(!api||!locator){setAnimationError('Animation playback needs the updated Hadron desktop app. Your scene is saved in this reply.');return}
+  let disposed=false,timer:ReturnType<typeof setTimeout>|undefined,tries=0
+  const open=async()=>{try{const value=await api.prepare(locator);if(!disposed)setAnimation(value)}catch(error){if(disposed)return;const text=(error as Error).message;if(text.includes('still being saved')&&tries++<12)timer=setTimeout(()=>void open(),300);else setAnimationError(text)}}
+  void open();return()=>{disposed=true;if(timer)clearTimeout(timer)}
+ },[visual.source,visual.kind,visual.error,chatId,messageId,visual.animationIndex])
+ useEffect(()=>{
+  if(!animation||!['queued','running','unknown'].includes(animation.state)||!locator)return
+  let disposed=false,timer:ReturnType<typeof setTimeout>
+  const poll=async()=>{try{const value=await window.electronAPI.animation.status(locator);if(!disposed)setAnimation(value)}catch(error){if(!disposed){setAnimationError((error as Error).message);saveWhenReady.current=false}}if(!disposed)timer=setTimeout(()=>void poll(),900)}
+  timer=setTimeout(()=>void poll(),900);return()=>{disposed=true;clearTimeout(timer)}
+ },[animation?.id,animation?.state,chatId,messageId,visual.animationIndex])
+ useEffect(()=>{
+  if(animation?.state!=='completed'||!saveWhenReady.current||!locator)return
+  saveWhenReady.current=false;setSaving(true)
+  let disposed=false
+  void window.electronAPI.animation.save(locator).catch(error=>{if(!disposed)setAnimationError((error as Error).message)}).finally(()=>{if(!disposed)setSaving(false)})
+  return()=>{disposed=true}
+ },[animation?.state,animation?.id,chatId,messageId,visual.animationIndex])
  useEffect(()=>{const previous=document.activeElement as HTMLElement|null;close.current?.focus();return()=>{if(previous?.isConnected)previous.focus()}},[])
- const save=()=>{const blob=visual.kind==='svg'?new Blob([prepared.source],{type:'image/svg+xml'}):null,url=blob?URL.createObjectURL(blob):prepared.url;const link=document.createElement('a');link.href=url;link.download=visual.kind==='svg'?'hadron-design.svg':`hadron-image.${visual.source.startsWith('data:image/jpeg')?'jpg':visual.source.startsWith('data:image/webp')?'webp':'png'}`;link.click();if(blob)setTimeout(()=>URL.revokeObjectURL(url),1000)}
+ const busy=!!animation&&['queued','running','unknown'].includes(animation.state)
+ const save=async()=>{
+  if(visual.kind==='animation'){
+   if(!locator||!animation)return
+   const identity=active.current;setAnimationError('')
+   try{
+    if(busy){saveWhenReady.current=false;const value=await window.electronAPI.animation.cancel(locator);if(active.current===identity)setAnimation(value)}
+    else if(animation.state==='completed'){setSaving(true);try{await window.electronAPI.animation.save(locator)}finally{if(active.current===identity)setSaving(false)}}
+    else{saveWhenReady.current=true;const value=await window.electronAPI.animation.render(locator);if(active.current===identity)setAnimation(value)}
+   }catch(error){if(active.current===identity){saveWhenReady.current=false;setAnimationError((error as Error).message)}}
+   return
+  }
+  const blob=visual.kind==='svg'?new Blob([prepared.source],{type:'image/svg+xml'}):null,url=blob?URL.createObjectURL(blob):prepared.url;const link=document.createElement('a');link.href=url;link.download=visual.kind==='svg'?'hadron-design.svg':`hadron-image.${visual.source.startsWith('data:image/jpeg')?'jpg':visual.source.startsWith('data:image/webp')?'webp':'png'}`;link.click();if(blob)setTimeout(()=>URL.revokeObjectURL(url),1000)
+ }
  return <div role='dialog' aria-label='Visual preview' aria-modal='false' className='hadron-v2-visual-preview' onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();onClose()}}}>
-  <header><strong>Visual preview</strong><span>{visuals.length>1&&<select aria-label='Choose visual' value={index} onChange={event=>setIndex(Number(event.target.value))}>{visuals.map((item,index)=><option key={index} value={index}>{item.title}</option>)}</select>}<button aria-label='Save visual' disabled={!!prepared.error} onClick={save}><Download size={18}/> Save</button><button ref={close} aria-label='Close visual preview' onClick={onClose}><X size={20}/></button></span></header>
-  {prepared.error?<p role='alert'>{prepared.error}</p>:<div className='hadron-v2-visual-content'><img src={prepared.url} alt={visual.title}/></div>}
+  <header><strong>Visual preview</strong><span>{visuals.length>1&&<select aria-label='Choose visual' value={index} onChange={event=>setIndex(Number(event.target.value))}>{visuals.map((item,index)=><option key={index} value={index}>{item.title}</option>)}</select>}<button aria-label={busy?'Stop animation export':'Save visual'} disabled={!!prepared.error||saving||visual.kind==='animation'&&!animation} onClick={()=>void save()}>{busy?<Square size={18}/>:<Download size={18}/>} {busy?'Stop export':saving?'Saving…':'Save'}</button><button ref={close} aria-label='Close visual preview' onClick={onClose}><X size={20}/></button></span></header>
+  {prepared.error?<p role='alert'>{prepared.error}</p>:visual.kind==='animation'?<>
+   {animationError&&<p role='alert'>{animationError}</p>}
+   {!animation&&!animationError&&<p role='status'>Opening animation…</p>}
+   {animation&&<><iframe ref={frame} title={visual.title} className='hadron-v2-animation' src={animation.url} sandbox='allow-scripts allow-same-origin' allow='autoplay; fullscreen' referrerPolicy='no-referrer'/><p role='status'>{busy?`${animation.stage??'Exporting'}${animation.progress!==undefined?' · '+Math.round(animation.progress*100)+'%':''}`:animation.state==='failed'||animation.state==='stopped'?'Not finished · '+(animation.error??'Export stopped. The scene is saved.'):animation.state==='completed'?'MP4 ready to save':'Edit this animation by typing your next request below.'}</p></>}
+  </>:<div className='hadron-v2-visual-content'><img src={prepared.url} alt={visual.title}/></div>}
  </div>
 }

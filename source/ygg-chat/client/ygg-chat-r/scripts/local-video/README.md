@@ -4,7 +4,7 @@ This is an optional Windows prototype of a local video engine. It is separate fr
 
 The engine uses FramePack for image-to-video and Stable Diffusion v1.5 for a starting image from a description. Inference runs locally after the model downloads; no paid video API or additional provider sign-in is used. Model quality and composition remain model-dependent. This is not a production promise of precise scene editing or fast rendering.
 
-For editable 2D and 3D animation, the user has chosen the separate Remotion/Three.js prototype in `../animation`. That is the preferred direction for precise scene changes. This neural engine remains an optional photographic experiment; neither prototype is yet connected to the desktop chat or installer.
+For editable 2D and 3D animation, the user has chosen Remotion/Three.js in `../animation`, now connected to the development app's chat and existing preview through an optional local runtime. That is the preferred direction for precise scene changes. This neural engine remains a separate optional photographic experiment. The installer has not been rebuilt for either engine.
 
 ## Installation
 
