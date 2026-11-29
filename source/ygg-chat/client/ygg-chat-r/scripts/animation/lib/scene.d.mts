@@ -11,7 +11,7 @@ export function cameraAt(scene: unknown, time:number): {position:number[];target
 export const KINDS_3D: Set<string>;
 export const ACTIONS: string[];
 export const LIGHTING: string[];
-export interface ModelEntry {title:string;description:string;category:string;size:number;file:string;actions:Record<string,string>;default?:string;anchors?:Record<string,number[]>;source:string;download:string;licence:string;author:string;bytes:number;sha256:string}
+export interface ModelEntry {turn?:number;title:string;description:string;category:string;size:number;file:string;actions:Record<string,string>;default?:string;anchors?:Record<string,number[]>;source:string;download:string;licence:string;author:string;bytes:number;sha256:string}
 export const MODELS: Record<string, ModelEntry>;
 export const EFFECTS: string[];
 export const ONE_SHOT: Set<string>;

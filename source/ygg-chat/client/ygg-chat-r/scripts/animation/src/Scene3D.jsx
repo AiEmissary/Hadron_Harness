@@ -154,7 +154,7 @@ function FireGlow({node, p, time}) {
   const active = time >= (node.start ?? 0) && time <= (node.end ?? Infinity);
   if (node.effect !== 'fire' || !active) return null;
   const flicker = .85 + .15 * Math.sin(time * 23) * Math.sin(time * 7.3 + 1);
-  return <pointLight position={[p.x, p.y + .4, p.z]} color="#ff8a3d" intensity={4 * flicker * (p.opacity ?? 1) * (node.scale ?? 1)} distance={10} decay={1.6}/>;
+  return <pointLight position={[p.x, p.y + .4, p.z]} color="#ff8a3d" intensity={6 * flicker * (p.opacity ?? 1) * (node.scale ?? 1)} distance={14} decay={1.6}/>;
 }
 export function Scene3D({scene, modelUrl, width: cellWidth, height: cellHeight, atFrame}) {
   const current = useCurrentFrame(), config = useVideoConfig(), time = atFrame === undefined ? current / config.fps : atFrame / scene.fps, width = cellWidth ?? config.width, height = cellHeight ?? config.height;
@@ -165,7 +165,7 @@ export function Scene3D({scene, modelUrl, width: cellWidth, height: cellHeight, 
     {!sky && <color attach="background" args={[scene.background]}/>}
     {scene.lighting?.fog && <fog attach="fog" args={[fogColor(scene, sky), sky ? 22 : 14, sky ? 90 : 48]}/>}
     {look && <SkyAndEnvironment scene={scene} time={time}/>}
-    {sky && scene.lighting.preset === 'night' && <Stars time={time}/>}
+    {sky && scene.lighting.preset === 'night' && (look.clouds ?? 0) < 8 && <Stars time={time}/>}
     <Lights scene={scene}/>
     <CameraRig scene={scene} time={time}/>
     {scene.nodes.map(node => {

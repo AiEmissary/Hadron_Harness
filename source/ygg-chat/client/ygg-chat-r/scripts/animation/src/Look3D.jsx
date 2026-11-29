@@ -24,7 +24,7 @@ export function toonGradient() {
 // Sun height/azimuth for the sky shader, horizon colour for fog, and how strongly the sky lights reflections.
 export const SKIES = {
   day: {elevation: 42, azimuth: 320, turbidity: 6, rayleigh: 1.4, mie: .004, horizon: '#c8dbea', env: .35, brightness: .22},
-  sunset: {elevation: 3.5, azimuth: 250, turbidity: 9, rayleigh: 2.8, mie: .006, horizon: '#e7a27c', env: .5, brightness: 1},
+  sunset: {elevation: 3.5, azimuth: 250, turbidity: 9, rayleigh: 2.8, mie: .006, horizon: '#e7a27c', env: .5, brightness: .6},
   night: {elevation: -7, azimuth: 200, turbidity: 2, rayleigh: .25, mie: .003, horizon: '#101828', env: .25, brightness: 1},
   studio: null
 };
@@ -38,7 +38,7 @@ function makeSky(sky, coverage) {
   m.fragmentShader = 'uniform float skyBrightness;\n' + m.fragmentShader.replace('gl_FragColor = vec4( texColor, 1.0 );', 'gl_FragColor = vec4( texColor * skyBrightness, 1.0 );');
   u.skyBrightness = {value: sky.brightness};
   u.turbidity.value = sky.turbidity; u.rayleigh.value = sky.rayleigh; u.mieCoefficient.value = sky.mie; u.mieDirectionalG.value = .8;
-  u.sunPosition.value.copy(sunDirection(sky)); u.showSunDisc.value = sky.elevation < 10 ? 1 : 0;
+  u.sunPosition.value.copy(sunDirection(sky)); u.showSunDisc.value = 0;
   u.cloudCoverage.value = coverage; u.cloudDensity.value = coverage ? .55 : 0;
   return mesh;
 }

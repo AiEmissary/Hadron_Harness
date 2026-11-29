@@ -7,7 +7,7 @@ $runtimePath = [IO.Path]::GetFullPath($RuntimeRoot)
 if ($runtimePath -eq [IO.Path]::GetPathRoot($runtimePath)) { throw 'Choose a dedicated runtime directory, not a drive root.' }
 New-Item -ItemType Directory -Path $runtimePath -Force | Out-Null
 if ([IO.Path]::GetFullPath($PSScriptRoot) -ne $runtimePath) {
-  foreach ($name in @('package.json','package-lock.json','index.html','embed.html','vite.config.mjs','server.mjs','bridge-server.mjs','render.mjs','check.mjs','README.md','THIRD_PARTY_NOTICES.md','Start-Animation-Preview.ps1','lib','src','scripts','examples','test')) {
+  foreach ($name in @('package.json','package-lock.json','index.html','embed.html','vite.config.mjs','server.mjs','bridge-server.mjs','render.mjs','check.mjs','README.md','THIRD_PARTY_NOTICES.md','Start-Animation-Preview.ps1','lib','src','scripts','examples','test','skills')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $runtimePath -Recurse -Force
   }
 }

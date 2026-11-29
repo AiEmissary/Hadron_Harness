@@ -1,7 +1,8 @@
 import {workspaceMessagePath,type UnifiedWorkspaceAction,type UnifiedWorkspaceState,type WorkspaceChat,type WorkspaceMessage} from './unifiedWorkspace'
 import {composeSharedContext,withSharedInstructions} from './attachmentContext'
 import {WORKSPACE_VISUAL_INSTRUCTION} from './workspaceVisuals'
-import {animationBlocks,WORKSPACE_ANIMATION_INSTRUCTION,ANIMATION_DOCUMENT_NAME} from '../../../../../shared/hadronAnimation'
+import {animationBlocks,WORKSPACE_ANIMATION_INSTRUCTION,ANIMATION_DOCUMENT_NAME,ANIMATION_SKILLS_DOCUMENT_NAME,animationSkillsText} from '../../../../../shared/hadronAnimation'
+import {HADRON_DOCUMENT_MAX_COUNT} from '../../../../../shared/hadronDocuments'
 import {parseHadronImages,type HadronImage} from '../../../../../shared/hadronImages'
 
 /** Names of large documents listed in a saved shared context (see composeSharedContext). */
@@ -69,6 +70,11 @@ export class WorkspaceRunner {
    if(documents.some(document=>document.name===ANIMATION_DOCUMENT_NAME))throw Error(`Rename the attachment "${ANIMATION_DOCUMENT_NAME}"; that name is reserved for the saved animation.`)
    // Line-addressable JSON lets document_read page through larger scenes.
    documents.push({name:ANIMATION_DOCUMENT_NAME,text:JSON.stringify(currentAnimation.scene,null,2)})
+  }
+  if(wantsAnimation){
+   if(documents.some(document=>document.name===ANIMATION_SKILLS_DOCUMENT_NAME&&document.text!==animationSkillsText()))throw Error(`Rename the attachment "${ANIMATION_SKILLS_DOCUMENT_NAME}"; that name is reserved for Hadron's animation skills.`)
+   // The skill library is optional: the user's own documents and the current scene keep the limited document slots.
+   if(documents.length<HADRON_DOCUMENT_MAX_COUNT&&!documents.some(document=>document.name===ANIMATION_SKILLS_DOCUMENT_NAME))documents.splice(currentAnimation?documents.length-1:documents.length,0,{name:ANIMATION_SKILLS_DOCUMENT_NAME,text:animationSkillsText()})
   }
   const attached=parseHadronImages(followUp?followUp.images:branch?(source?.role==='user'?source.images:[]) : (chat.attachments??[]).flatMap(file=>file.image?[file.image]:[]))
   if(attached.length)question.images=attached

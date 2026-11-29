@@ -29,7 +29,7 @@ const STYLES = {
   smoke: {count: 70, life: 3.2, speed: .8, spread: .18, size: .55, rise: .3, blend: 'normal', colors: ['#9a9a9a', '#7a7a7a', '#5e5e5e', '#4a4a4a'], alpha: .28, grow: 2.4},
   sparkles: {count: 160, life: 1.4, speed: .4, spread: 1, size: .14, rise: .2, blend: 'add', colors: ['#fff7c2', '#ffe066', '#ffd23f', '#ffffff'], twinkle: true},
   splash: {count: 160, life: .9, speed: 3.2, spread: .55, size: .12, rise: -9, blend: 'normal', colors: ['#e8f6ff', '#9fd6ff', '#5bb5f0', '#3a92d6'], alpha: .85},
-  snow: {count: 900, life: 0, speed: 1, size: .07, blend: 'normal', colors: ['#ffffff'], alpha: .95},
+  snow: {count: 900, life: 0, speed: 1, size: .1, blend: 'normal', colors: ['#ffffff'], alpha: .95},
   rain: {count: 1200, life: 0, speed: 11, size: .025, blend: 'normal', colors: ['#c9d9ea'], alpha: .55}
 };
 const vertex = `attribute float aSize; attribute float aAlpha; attribute vec3 aTint; varying float vAlpha; varying vec3 vTint; uniform float uScale;

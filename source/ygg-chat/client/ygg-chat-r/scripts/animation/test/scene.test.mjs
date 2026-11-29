@@ -154,3 +154,12 @@ test('look and textures validate; check frames span the clip in a JPEG-friendly 
   const sheet = CHECK_SHEET(dragonValley); assert.equal(sheet.width, 1280); assert.ok(sheet.height <= 2048 && sheet.height % 2 === 0);
   assert.deepEqual(checkFrames({...spatial, seconds: 1, fps: 24}).length, 4);
 });
+import {SKILLS, skillsDocument} from '../skills/skills.mjs';
+test('every animation skill example validates and the cookbook stays compact and complete', () => {
+  assert.ok(SKILLS.length >= 10);
+  for (const skill of SKILLS) { assert.doesNotThrow(() => validateScene(skill.scene), skill.id); assert.ok(skill.tips.length >= 4 && skill.use && skill.title); }
+  const doc = skillsDocument(), blocks = [...doc.matchAll(/```json\n([\s\S]*?)\n```/g)].map(m => JSON.parse(m[1]));
+  assert.equal(blocks.length, SKILLS.length); blocks.forEach(scene => validateScene(scene));
+  assert.ok(doc.length < 60000, 'cookbook size'); assert.match(doc, /## Index/);
+  for (const skill of SKILLS) assert.ok(doc.includes(`(${skill.id})`));
+});

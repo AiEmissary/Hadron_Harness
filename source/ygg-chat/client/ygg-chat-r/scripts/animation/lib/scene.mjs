@@ -13,7 +13,7 @@ const TEXTURED = new Set(['plane', 'box', 'cylinder', 'sphere', 'cone', 'torus']
 export const ACTIONS = ['wave', 'jump', 'nod', 'clap'];
 export const EFFECTS = ['fire', 'smoke', 'sparkles', 'rain', 'snow', 'splash'];
 /** Model clips that play once and hold their last pose instead of looping. */
-export const ONE_SHOT = new Set(['die', 'sit_down', 'stand_up', 'jump_land', 'pick_up', 'roll', 'interact']);
+export const ONE_SHOT = new Set(['die', 'sit', 'sit_down', 'stand_up', 'jump_land', 'pick_up', 'roll', 'interact']);
 export const LIGHTING = ['day', 'sunset', 'night', 'studio'];
 const FINISHES = ['matte', 'shiny', 'metal', 'glow'];
 function check(ok, message) { if (!ok) throw Error(message); }

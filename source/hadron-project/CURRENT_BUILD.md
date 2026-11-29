@@ -1,3 +1,9 @@
+# Animation skills — 29 November 2026
+
+Animation requests now carry "Hadron animation skills": ten recipes with tested example scenes (cinematic camera, people acting and sitting, a fire-breathing dragon, galloping horses, rainy night street, snowy forest, sunset sea, campfire night, cartoon, 2D explainer) that the agents read and adapt. Reopen Hadron through the desktop shortcut to load this build. The installer is unchanged.
+
+---
+
 # Better 3D picture quality and AI self-check — 29 November 2026
 
 3D animations can have a real sky with clouds (or stars), glow, soft shadows, contact shadows, a blurred background or a cartoon look, and grass, stone, wood, water and other surfaces. The animation preview's Check with AI shows the agent four rendered moments so it can fix visible mistakes; Auto-check does this once after each new animation and can be switched off. See EDITABLE_ANIMATION.md. Reopen Hadron through the desktop shortcut to load this build. The installer is unchanged.

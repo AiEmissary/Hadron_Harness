@@ -934,6 +934,8 @@ export const MODELS = {
   "sha256": "8e5158984421cfd8ec5040a318a2627911a6dcd7e4b43172bdd7d36f367ad3db"
  },
  "bench": {
+  "turn": 180,
+  "anchors": {"seat": [0, 0, 0.35]},
   "title": "Bench",
   "description": "park bench",
   "category": "prop",

@@ -56,5 +56,6 @@ export function Model3D({node, time, opacity, modelUrl}) {
       for (const material of [child.material].flat()) { material.transparent = material.userData.baseTransparent || opacity < 1; material.opacity = opacity; }
     });
   });
-  return <group position={offset} scale={scale}><primitive object={object}/></group>;
+  // Some catalogue models were authored facing -Z; turn corrects them so every model faces +Z at rotation 0.
+  return <group rotation={[0, (entry.turn ?? 0) * Math.PI / 180, 0]}><group position={offset} scale={scale}><primitive object={object}/></group></group>;
 }
