@@ -2,7 +2,9 @@ import React, {useLayoutEffect} from 'react';
 import {ThreeCanvas} from '@remotion/three';
 import {useThree} from '@react-three/fiber';
 import {useCurrentFrame, useVideoConfig} from 'remotion';
-import {pose, walkRig, actionState, pathHeading, cameraAt} from '../lib/scene.mjs';
+import {pose, walkRig, actionState, worldPose, cameraAt} from '../lib/scene.mjs';
+import {Model3D} from './Model3D.jsx';
+import {Effect3D} from './Effect3D.jsx';
 
 const RAD = Math.PI / 180;
 const FINISH = {matte: {roughness: .85, metalness: 0}, shiny: {roughness: .2, metalness: .05}, metal: {roughness: .32, metalness: .5}, glow: {roughness: .5, metalness: 0}};
@@ -127,18 +129,30 @@ function Lights({scene}) {
   </>;
 }
 
-export function Scene3D({scene}) {
+/** Rotates a local direction about Y by a heading in degrees. */
+const turn = (d, heading) => { const h = heading * RAD; return [d[0] * Math.cos(h) + d[2] * Math.sin(h), d[1], -d[0] * Math.sin(h) + d[2] * Math.cos(h)]; };
+function FireGlow({node, p, time}) {
+  const active = time >= (node.start ?? 0) && time <= (node.end ?? Infinity);
+  if (node.effect !== 'fire' || !active) return null;
+  const flicker = .85 + .15 * Math.sin(time * 23) * Math.sin(time * 7.3 + 1);
+  return <pointLight position={[p.x, p.y + .4, p.z]} color="#ff8a3d" intensity={4 * flicker * (p.opacity ?? 1) * (node.scale ?? 1)} distance={10} decay={1.6}/>;
+}
+export function Scene3D({scene, modelUrl}) {
   const frame = useCurrentFrame(), {fps, width, height} = useVideoConfig(), time = frame / fps;
   const start = cameraAt(scene, 0), shadows = !!scene.lighting && scene.lighting.shadows !== false;
-  return <ThreeCanvas width={width} height={height} shadows={shadows} camera={{position: start.position, fov: start.fov, near: .1, far: 400}}>
+  return <ThreeCanvas width={width} height={height} shadows={shadows} camera={{position: start.position, fov: start.fov, near: .1, far: 600}}>
     <color attach="background" args={[scene.background]}/>
     {scene.lighting?.fog && <fog attach="fog" args={[scene.background, 14, 48]}/>}
     <Lights scene={scene}/>
     <CameraRig scene={scene} time={time}/>
     {scene.nodes.map(node => {
-      const p = pose(node, time), heading = node.facePath ? pathHeading(node, time, scene.seconds) : p.rotation;
-      return <group key={node.id} position={[p.x, p.y, p.z]} rotation={[p.rotationX * RAD, heading * RAD, p.rotationZ * RAD]} scale={p.scale}>
-        {node.kind === 'character' ? <Figure node={p} time={time}/> : node.kind === 'tree' ? <Tree node={p}/> : node.kind === 'house' ? <House node={p}/> : node.kind === 'light' ? <Lamp node={node} p={p}/> : <Shape node={node} p={p}/>}
+      const p = worldPose(scene, node, time);
+      if (node.kind === 'effect') {
+        const direction = turn(node.direction ?? (node.effect === 'splash' || node.effect === 'fire' || node.effect === 'smoke' || node.effect === 'sparkles' ? [0, 1, 0] : [0, -1, 0]), node.attachTo ? p.heading : p.rotation);
+        return <React.Fragment key={node.id}><Effect3D node={node} origin={[p.x, p.y, p.z]} direction={direction} time={time} opacity={p.opacity}/><FireGlow node={node} p={p} time={time}/></React.Fragment>;
+      }
+      return <group key={node.id} position={[p.x, p.y, p.z]} rotation={[p.rotationX * RAD, p.heading * RAD, p.rotationZ * RAD]} scale={p.scale}>
+        {node.kind === 'model' ? <Model3D node={node} time={time} opacity={p.opacity} modelUrl={modelUrl}/> : node.kind === 'character' ? <Figure node={p} time={time}/> : node.kind === 'tree' ? <Tree node={p}/> : node.kind === 'house' ? <House node={p}/> : node.kind === 'light' ? <Lamp node={node} p={p}/> : <Shape node={node} p={p}/>}
       </group>;
     })}
   </ThreeCanvas>;

@@ -1,3 +1,9 @@
+# 3D models, paths and effects — 29 November 2026
+
+Animations can now use 51 free (CC0) 3D models — people, a dragon, animals, sea life, trees, buildings, a castle, vehicles — with their own movements (walk, run, wave, gallop, fly, swim…), smooth paths and circles, and fire, smoke, sparkles, splashes, rain and snow. See EDITABLE_ANIMATION.md. Reopen Hadron through the desktop shortcut to load this build. The installer is unchanged.
+
+---
+
 # Animated 3D scenes — 29 November 2026
 
 3D animations requested in chat can now include more shapes, trees, houses, lamps, jointed walking/running characters with gestures, lighting presets with shadows and fog, and a moving camera (glide between shots, orbit, follow a character). Same preview, Record voice and Save MP4. See EDITABLE_ANIMATION.md. Reopen Hadron through the desktop shortcut after current work ends to load this build. The installer is unchanged.

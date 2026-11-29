@@ -7,6 +7,7 @@ import {createStore, safeId} from './lib/store.mjs';
 import {jobsRoot, revisionsRoot, atomicJson} from './lib/paths.mjs';
 import {base} from './lib/paths.mjs';
 import {readVoice} from './lib/voice-files.mjs';
+import {stageModels} from './lib/model-files.mjs';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const id = safeId(process.argv[2]), directory = path.join(jobsRoot, id), statusFile = path.join(directory, 'status.json');
 const job = JSON.parse(await fs.readFile(path.join(directory, 'request.json'), 'utf8'));
@@ -30,6 +31,7 @@ try {
   if (stopped) throw Error('Export cancelled');
   const publicDir=path.join(directory,'public');await fs.mkdir(publicDir,{recursive:true});
   if(job.voice)await fs.writeFile(path.join(publicDir,'voice.wav'),await readVoice(base,job.voice));
+  await stageModels(root, scene, publicDir);
   const serveUrl = await bundle({entryPoint: path.join(root, 'src', 'render-entry.jsx'), rootDir: root, publicDir, outDir: path.join(directory, 'bundle'), enableCaching: true, onProgress: percent => update({stage: 'Preparing scene', progress: percent / 100 * .12})});
   if (stopped) throw Error('Export cancelled');
   const inputProps = {scene,...(job.voice?{narration:'hadron-recorded-voice'}:{})}, chromiumOptions = {gl: 'angle'}, browserExecutable = browser.path;

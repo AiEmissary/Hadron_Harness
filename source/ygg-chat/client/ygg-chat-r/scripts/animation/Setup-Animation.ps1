@@ -23,6 +23,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Animation dependency installation failed.' }
     & $NodePath 'node_modules\vite\bin\vite.js' build
     if ($LASTEXITCODE -ne 0) { throw 'Animation preview build failed.' }
+    & $NodePath 'scripts\fetch-models.mjs'
+    if ($LASTEXITCODE -ne 0) { throw 'Model download failed.' }
     & $NodePath 'scripts\create-fixtures.mjs'
     if ($LASTEXITCODE -ne 0) { throw 'Sample scene creation failed.' }
     & $NodePath --input-type=module -e "import {ensureBrowser} from '@remotion/renderer'; await ensureBrowser({logLevel:'warn'}); console.log('Local rendering browser ready');"

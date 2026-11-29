@@ -7,6 +7,7 @@ import {randomBytes, randomUUID, timingSafeEqual} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {createStore, safeId} from './lib/store.mjs';
 import {scope, revisionsRoot, jobsRoot, atomicJson} from './lib/paths.mjs';
+import {modelForFile, readModel} from './lib/model-files.mjs';
 const root = path.dirname(fileURLToPath(import.meta.url)), dist = path.join(root, 'dist'), store = createStore(revisionsRoot);
 const port = Number(process.env.HADRON_ANIMATION_PORT ?? 43128), host = `127.0.0.1:${port}`, origin = `http://${host}`;
 const token = randomBytes(32).toString('hex');
@@ -24,7 +25,7 @@ const server = http.createServer(async (request, response) => {
     if (request.headers.host !== host || request.headers.origin && request.headers.origin !== origin) return json(response, 403, {error: 'Local preview only'});
     const url = new URL(request.url, origin), pathname = url.pathname;
     response.setHeader('x-content-type-options', 'nosniff'); response.setHeader('referrer-policy', 'no-referrer');
-    response.setHeader('content-security-policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'");
+    response.setHeader('content-security-policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'none'");
     if (pathname.startsWith('/api/')) {
       if (!matches(request.headers['x-hadron-preview']) && !(pathname.endsWith('/video') && matches(url.searchParams.get('token')))) return json(response, 403, {error: 'Preview session is no longer available. Reload this page.'});
       if (pathname === '/api/revisions' && request.method === 'GET') return json(response, 200, await store.list(scope));
@@ -55,6 +56,8 @@ const server = http.createServer(async (request, response) => {
     }
     if (request.method !== 'GET') return json(response, 405, {error: 'Unsupported request'});
     if (pathname === '/') {response.setHeader('content-type', 'text/html'); response.setHeader('cache-control', 'no-store'); return response.end((await fs.readFile(path.join(dist, 'index.html'), 'utf8')).replace('__PREVIEW_TOKEN__', token));}
+    const model = pathname.match(/^\/models\/([a-z0-9-]+\.glb)$/), name = model && modelForFile(model[1]);
+    if (name) {const bytes = await readModel(root, name); response.writeHead(200, {'content-type': 'model/gltf-binary', 'content-length': bytes.length}); return response.end(bytes);}
     // Only Vite-generated assets, never an arbitrary filesystem path.
     if (!/^\/assets\/[a-zA-Z0-9_.-]+\.(js|css)$/.test(pathname)) return json(response, 404, {error: 'Not found'});
     const file = path.join(dist, pathname.slice(1)), content = await fs.readFile(file);

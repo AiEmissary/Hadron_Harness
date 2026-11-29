@@ -67,3 +67,28 @@ export const playground = {
       tracks: {x: [{at: 0, value: -6}, {at: 4, value: 6, ease: 'smooth'}, {at: 6, value: 6}]}, actions: [{type: 'clap', start: 4.3, end: 6}]}
   ]
 };
+export const dragonValley = {
+  version: 1, title: 'Dragon over the valley', dimension: '3d', width: 960, height: 540, fps: 30, seconds: 8, background: '#f0b48e',
+  lighting: {preset: 'sunset', shadows: true, fog: true},
+  camera: {position: [0, 4, 18], target: [0, 3, 0], fov: 45, keys: [
+    {at: 0, position: [2, 3, 20], target: [0, 3, 0]},
+    {at: 8, position: [-6, 2.5, 14], target: [0, 3.5, -2], ease: 'smooth'}
+  ]},
+  nodes: [
+    {id: 'ground', kind: 'plane', width: 120, color: '#7d9a5c'},
+    {id: 'range', kind: 'model', model: 'mountains', z: -55},
+    {id: 'castle', kind: 'model', model: 'castle', x: -12, z: -14, rotation: 35},
+    {id: 'pine-1', kind: 'model', model: 'pine-tree', x: 9, z: -6}, {id: 'pine-2', kind: 'model', model: 'pine-tree', x: 12, z: -2, scale: .8},
+    {id: 'oak', kind: 'model', model: 'oak-tree', x: -8, z: 3},
+    {id: 'rock', kind: 'model', model: 'big-rock', x: 6, z: 1, scale: .6},
+    {id: 'logs', kind: 'model', model: 'bonfire', x: 3, z: 6},
+    {id: 'flames', kind: 'effect', effect: 'fire', x: 3, y: .2, z: 6, width: .5},
+    {id: 'smoke', kind: 'effect', effect: 'smoke', x: 3, y: 1.2, z: 6, width: .4},
+    {id: 'king', kind: 'model', model: 'king', x: 0, z: 7, rotation: 20, actions: [{type: 'wave', start: .5, end: 3}]},
+    {id: 'lady', kind: 'model', model: 'casual-woman', x: 5.5, z: 7.5, rotation: -40, actions: [{type: 'clap', start: 5, end: 7.5}]},
+    {id: 'horse', kind: 'model', model: 'horse', path: {points: [[-14, 12], [-6, 9], [2, 10.5], [10, 9]], start: 0, end: 5}, actions: [{type: 'gallop', start: 0, end: 5}]},
+    {id: 'dog', kind: 'model', model: 'dog', circle: {center: [-3, 0, 3], radius: 2.2, start: 0, end: 8, turns: 1.5}, action: 'walk'},
+    {id: 'dragon', kind: 'model', model: 'dragon', action: 'fly', circle: {center: [0, 6, -4], radius: 7, start: 0, end: 8, turns: .9, startAngle: -30}, actions: [{type: 'attack', start: 4.5, end: 6.5}]},
+    {id: 'breath', kind: 'effect', effect: 'fire', attachTo: 'dragon', anchor: 'mouth', direction: [0, -.25, 1], speed: 6, count: 320, start: 4.6, end: 6.3, width: .3}
+  ]
+};

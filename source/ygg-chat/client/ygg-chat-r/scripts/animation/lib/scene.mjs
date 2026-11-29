@@ -1,11 +1,17 @@
 // Data only: model-authored JavaScript, URLs, paths and imports are never evaluated.
+import {MODELS} from './models.mjs';
+export {MODELS};
 export const MAX_SCENE_BYTES = 100_000;
 const colors = /^(#[0-9a-f]{3}|#[0-9a-f]{6}|transparent)$/i;
-const kinds = new Set(['character', 'shop', 'rect', 'circle', 'text', 'box', 'sphere', 'cylinder', 'cone', 'torus', 'plane', 'tree', 'house', 'light']);
-export const KINDS_3D = new Set(['box', 'sphere', 'cylinder', 'cone', 'torus', 'plane', 'tree', 'house', 'light', 'character']);
+const kinds = new Set(['character', 'shop', 'rect', 'circle', 'text', 'box', 'sphere', 'cylinder', 'cone', 'torus', 'plane', 'tree', 'house', 'light', 'model', 'effect']);
+export const KINDS_3D = new Set(['box', 'sphere', 'cylinder', 'cone', 'torus', 'plane', 'tree', 'house', 'light', 'character', 'model', 'effect']);
 const properties = new Set(['x', 'y', 'z', 'rotation', 'rotationX', 'rotationZ', 'scale', 'opacity', 'intensity']);
-const NODE_FIELDS = ['x', 'y', 'z', 'width', 'height', 'depth', 'rotation', 'rotationX', 'rotationZ', 'scale', 'opacity', 'color', 'accent', 'skin', 'finish', 'intensity', 'label', 'walk', 'actions', 'facePath', 'tracks'];
+const NODE_FIELDS = ['x', 'y', 'z', 'width', 'height', 'depth', 'rotation', 'rotationX', 'rotationZ', 'scale', 'opacity', 'color', 'accent', 'skin', 'finish', 'intensity', 'label', 'walk', 'actions', 'facePath', 'tracks',
+  'model', 'action', 'path', 'circle', 'attachTo', 'anchor', 'effect', 'start', 'end', 'count', 'speed', 'direction'];
 export const ACTIONS = ['wave', 'jump', 'nod', 'clap'];
+export const EFFECTS = ['fire', 'smoke', 'sparkles', 'rain', 'snow', 'splash'];
+/** Model clips that play once and hold their last pose instead of looping. */
+export const ONE_SHOT = new Set(['die', 'sit_down', 'stand_up', 'jump_land', 'pick_up', 'roll', 'interact']);
 export const LIGHTING = ['day', 'sunset', 'night', 'studio'];
 const FINISHES = ['matte', 'shiny', 'metal', 'glow'];
 function check(ok, message) { if (!ok) throw Error(message); }
@@ -65,11 +71,49 @@ export function validateScene(input) {
     if (node.skin !== undefined) check(colors.test(node.skin), 'Use a hex skin colour');
     if (node.finish !== undefined) check(FINISHES.includes(node.finish), `Finish must be ${FINISHES.join(', ')}`);
     if (node.facePath !== undefined) check(typeof node.facePath === 'boolean' && input.dimension === '3d', 'facePath is a 3d true/false option');
+    const catalogue = node.kind === 'model' ? MODELS[node.model] : null;
+    if (node.kind === 'model') check(typeof node.model === 'string' && Object.hasOwn(MODELS, node.model), `Unknown model "${node.model}". Available: ${Object.keys(MODELS).join(', ')}`);
+    else check(node.model === undefined && node.action === undefined, 'model and action belong to kind "model"');
+    const allowed = catalogue ? Object.keys(catalogue.actions) : ACTIONS;
+    const nameAction = (type, label) => check(allowed.includes(type), catalogue ? (allowed.length ? `${label} for ${node.model} must be one of ${allowed.join(', ')}` : `The ${node.model} model has no movements`) : `${label} must be ${ACTIONS.join(', ')}`);
+    if (node.action !== undefined) nameAction(node.action, 'Action');
     if (node.actions !== undefined) {
-      check(node.kind === 'character' && input.dimension === '3d', 'Actions are for 3d characters');
-      check(Array.isArray(node.actions) && node.actions.length >= 1 && node.actions.length <= 20, 'Use 1 to 20 actions');
-      for (const action of node.actions) { object(action, ['type', 'start', 'end'], 'Action'); check(ACTIONS.includes(action.type), `Action type must be ${ACTIONS.join(', ')}`); number(action.start, 0, input.seconds, 'Action start'); number(action.end, action.start + 0.1, input.seconds, 'Action end'); }
+      check((node.kind === 'character' || node.kind === 'model') && input.dimension === '3d', 'Actions are for 3d characters and models');
+      check(Array.isArray(node.actions) && node.actions.length >= 1 && node.actions.length <= 30, 'Use 1 to 30 actions');
+      for (const action of node.actions) {
+        object(action, ['type', 'start', 'end', 'speed'], 'Action'); nameAction(action.type, 'Action type');
+        number(action.start, 0, input.seconds, 'Action start'); number(action.end, action.start + 0.1, input.seconds, 'Action end');
+        if (action.speed !== undefined) { check(node.kind === 'model', 'Action speed is for models'); number(action.speed, 0.1, 4, 'Action speed'); }
+      }
     }
+    if (node.path !== undefined) {
+      check(input.dimension === '3d', 'Paths are for 3d scenes');
+      object(node.path, ['points', 'start', 'end', 'closed', 'ease', 'loops'], 'Path');
+      check(Array.isArray(node.path.points) && node.path.points.length >= 2 && node.path.points.length <= 40, 'A path needs 2 to 40 points');
+      const size = node.path.points[0]?.length;
+      for (const p of node.path.points) { check(Array.isArray(p) && (p.length === 2 || p.length === 3) && p.length === size, 'Path points are all [x,z] or all [x,y,z]'); p.forEach(n => number(n, -1000, 1000, 'Path coordinate')); }
+      number(node.path.start, 0, input.seconds, 'Path start'); number(node.path.end, node.path.start + 0.1, input.seconds, 'Path end');
+      if (node.path.closed !== undefined) check(typeof node.path.closed === 'boolean', 'Path closed must be true or false');
+      if (node.path.loops !== undefined) { check(Number.isInteger(node.path.loops), 'Path loops must be a whole number'); number(node.path.loops, 1, 20, 'Path loops'); }
+      check(node.path.ease === undefined || ['linear', 'smooth'].includes(node.path.ease), 'Unsupported easing');
+    }
+    if (node.circle !== undefined) {
+      check(input.dimension === '3d' && node.path === undefined, 'Use either path or circle in a 3d scene');
+      object(node.circle, ['center', 'radius', 'start', 'end', 'turns', 'startAngle'], 'Circle');
+      check(Array.isArray(node.circle.center) && node.circle.center.length === 3, 'Circle center needs [x,y,z]'); node.circle.center.forEach(n => number(n, -1000, 1000, 'Circle center'));
+      number(node.circle.radius, 0.1, 500, 'Circle radius'); number(node.circle.start, 0, input.seconds, 'Circle start'); number(node.circle.end, node.circle.start + 0.1, input.seconds, 'Circle end');
+      number(node.circle.turns, -20, 20, 'Circle turns'); if (node.circle.startAngle !== undefined) number(node.circle.startAngle, -360, 360, 'Circle startAngle');
+    }
+    if (node.kind === 'effect') {
+      check(EFFECTS.includes(node.effect), `Effect must be ${EFFECTS.join(', ')}`);
+      if (node.count !== undefined) { check(Number.isInteger(node.count), 'Effect count must be a whole number'); number(node.count, 1, 3000, 'Effect count'); }
+      if (node.speed !== undefined) number(node.speed, 0, 50, 'Effect speed');
+      if (node.direction !== undefined) { check(Array.isArray(node.direction) && node.direction.length === 3 && node.direction.some(n => n !== 0), 'Effect direction needs a non-zero [x,y,z]'); node.direction.forEach(n => number(n, -100, 100, 'Effect direction')); }
+      if (node.start !== undefined) number(node.start, 0, input.seconds, 'Effect start');
+      if (node.end !== undefined) number(node.end, node.start ?? 0, input.seconds, 'Effect end');
+    } else check(['effect', 'start', 'end', 'count', 'speed', 'direction'].every(key => node[key] === undefined), 'effect, start, end, count, speed and direction belong to kind "effect"');
+    if (node.attachTo !== undefined) check(input.dimension === '3d' && typeof node.attachTo === 'string' && node.attachTo !== node.id, 'attachTo must name another object');
+    if (node.anchor !== undefined) check(node.attachTo !== undefined && typeof node.anchor === 'string', 'anchor needs attachTo');
     if (node.opacity !== undefined) number(node.opacity, 0, 1, 'Opacity');
     for (const key of ['color', 'accent']) if (node[key] !== undefined) check(colors.test(node[key]), 'Use hex object colours');
     if (node.label !== undefined) string(node.label, 200, 'Label');
@@ -89,6 +133,14 @@ export function validateScene(input) {
     }
   }
   if (input.camera?.follow !== undefined) check(typeof input.camera.follow === 'string' && ids.has(input.camera.follow), 'Camera follow must name an object ID');
+  const byId = new Map(input.nodes.map(node => [node.id, node]));
+  for (const node of input.nodes) {
+    if (node.attachTo === undefined) continue;
+    const parent = byId.get(node.attachTo);
+    check(parent, `attachTo "${node.attachTo}" is not an object ID`);
+    check(parent.attachTo === undefined, 'Attach only to an object that is not itself attached');
+    if (node.anchor !== undefined) { const anchors = parent.kind === 'model' ? MODELS[parent.model].anchors ?? {} : {}; check(Object.hasOwn(anchors, node.anchor), `anchor must be one of: ${Object.keys(anchors).join(', ') || 'none for that object'}`); }
+  }
   return structuredClone(input);
 }
 export function sampleTrack(keys, time) {
@@ -101,7 +153,71 @@ export function sampleTrack(keys, time) {
 export function pose(node, time) {
   const value = {x: 0, y: 0, z: 0, rotation: 0, rotationX: 0, rotationZ: 0, scale: 1, opacity: 1, ...node};
   for (const [key, track] of Object.entries(node.tracks ?? {})) value[key] = sampleTrack(track, time);
+  const route = node.path ? pathPoint(node.path, time) : node.circle ? circlePoint(node.circle, time) : null;
+  if (route) { value.x = route[0]; value.z = route[2]; if (route[1] !== null && !node.tracks?.y) value.y = route[1]; }
   return value;
+}
+const clamp01 = n => Math.min(1, Math.max(0, n));
+const smooth = t => t * t * (3 - 2 * t);
+const routes = new WeakMap();
+/** Arc-length table for a Catmull-Rom curve through the path points, so motion has steady speed. */
+function routeTable(path) {
+  let table = routes.get(path); if (table) return table;
+  const three = path.points[0].length === 3, pts = path.points.map(p => three ? p : [p[0], null, p[1]]);
+  const n = pts.length, closed = !!path.closed, segments = closed ? n : n - 1;
+  const at = i => closed ? pts[(i + n) % n] : pts[Math.min(n - 1, Math.max(0, i))];
+  const samples = [];
+  for (let s = 0; s < segments; s++) for (let k = 0; k <= 24; k++) {
+    if (k === 24 && s < segments - 1) continue;
+    const t = k / 24, p0 = at(s - 1), p1 = at(s), p2 = at(s + 1), p3 = at(s + 2);
+    const cr = (a, b, c, d) => a === null ? null : .5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (-a + 3 * b - 3 * c + d) * t * t * t);
+    samples.push([0, 1, 2].map(i => cr(p0[i], p1[i], p2[i], p3[i])));
+  }
+  const lengths = [0];
+  for (let i = 1; i < samples.length; i++) lengths.push(lengths[i - 1] + Math.hypot(samples[i][0] - samples[i - 1][0], (samples[i][1] ?? 0) - (samples[i - 1][1] ?? 0), samples[i][2] - samples[i - 1][2]));
+  table = {samples, lengths}; routes.set(path, table); return table;
+}
+/** Position [x, y|null, z] along a path; y is null for [x,z] paths so the object's own y applies. */
+export function pathPoint(path, time) {
+  let u = clamp01((time - path.start) / (path.end - path.start)); if (path.ease === 'smooth') u = smooth(u);
+  const loops = path.loops ?? 1; u = u >= 1 ? 1 : (u * loops) % 1;
+  const {samples, lengths} = routeTable(path), goal = u * lengths.at(-1);
+  let i = 1; while (i < lengths.length - 1 && lengths[i] < goal) i++;
+  const span = lengths[i] - lengths[i - 1], f = span > 0 ? (goal - lengths[i - 1]) / span : 0, a = samples[i - 1], b = samples[i];
+  return [a[0] + (b[0] - a[0]) * f, a[1] === null ? null : a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+}
+/** Position on a horizontal circle; positive turns go anticlockwise seen from above. */
+export function circlePoint(circle, time) {
+  const u = clamp01((time - circle.start) / (circle.end - circle.start)), angle = ((circle.startAngle ?? 0) + 360 * circle.turns * u) * Math.PI / 180;
+  return [circle.center[0] + circle.radius * Math.cos(angle), circle.center[1], circle.center[2] - circle.radius * Math.sin(angle)];
+}
+/** World placement including attachment to another object (offset rotates with the parent's heading). */
+export function worldPose(scene, node, time) {
+  const p = pose(node, time), heading = node.facePath ?? (node.path || node.circle) ? pathHeading(node, time, scene.seconds) : p.rotation;
+  if (!node.attachTo) return {...p, heading};
+  const parentNode = scene.nodes.find(n => n.id === node.attachTo), parent = worldPose(scene, parentNode, time);
+  const anchor = node.anchor && parentNode.kind === 'model' ? MODELS[parentNode.model].anchors?.[node.anchor] ?? [0, 0, 0] : [0, 0, 0];
+  const local = [(anchor[0] + p.x) * parent.scale, (anchor[1] + p.y) * parent.scale, (anchor[2] + p.z) * parent.scale], h = parent.heading * Math.PI / 180;
+  return {...p, x: parent.x + local[0] * Math.cos(h) + local[2] * Math.sin(h), y: parent.y + local[1], z: parent.z - local[0] * Math.sin(h) + local[2] * Math.cos(h), heading: parent.heading + p.rotation, parentHeading: parent.heading};
+}
+/** Which model clips play at a time, with 0.25 s cross-fades: [{action, weight, time}]. */
+export function modelClips(node, time) {
+  const entry = MODELS[node.model], fallback = node.action ?? entry.default ?? null, fade = .25;
+  const list = [...(node.actions ?? [])].sort((a, b) => a.start - b.start);
+  const activeAt = t => list.findLast(a => t >= a.start && t < a.end) ?? null;
+  const play = (item, t) => {
+    if (!item) return fallback ? {action: fallback, time: t} : null;
+    const local = (t - item.start) * (item.speed ?? 1);
+    return {action: item.type, time: local};
+  };
+  const current = activeAt(time), now = play(current, time);
+  // The most recent moment the playing action changed; blend from what played just before it.
+  const boundary = Math.max(-Infinity, ...list.flatMap(a => [a.start, a.end]).filter(t => t <= time && t > 0));
+  const since = time - boundary, previous = activeAt(boundary - 1e-6);
+  if (!(since < fade) || previous === current) return now ? [{...now, weight: 1}] : [];
+  const before = play(previous, time), w = smooth(since / fade);
+  if (!before) return now ? [{...now, weight: 1}] : [];
+  return [{...before, weight: 1 - w}, ...(now ? [{...now, weight: w}] : [])];
 }
 export function walkPhase(node, time) {
   if (!node.walk || time <= node.walk.start || time >= node.walk.end) return {swing: 0, bob: 0};
@@ -109,8 +225,6 @@ export function walkPhase(node, time) {
   const fade = Math.min(1, elapsed * 5, left * 5), angle = elapsed * Math.PI * 2 * node.walk.cyclesPerSecond;
   return {swing: Math.sin(angle) * fade, bob: Math.abs(Math.sin(angle)) * 2 * fade};
 }
-const clamp01 = n => Math.min(1, Math.max(0, n));
-const smooth = t => t * t * (3 - 2 * t);
 /** 3D walk/run rig angles in radians for [left, right]; all zero when standing still. */
 export function walkRig(node, time) {
   const rest = {bob: 0, thigh: [0, 0], knee: [0, 0], shoulder: [0, 0], elbow: [0, 0], sway: 0, lean: 0};

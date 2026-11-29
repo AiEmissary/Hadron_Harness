@@ -88,3 +88,57 @@ test('object IDs may use capitals and underscores but stay simple and unique', (
   for (const id of ['2tree', 'has space', 'a/b', '', 'x'.repeat(49)]) assert.throws(() => validateScene({...spatial, nodes: [{id, kind: 'box'}]}));
   assert.throws(() => validateScene({...spatial, nodes: [{id: 'a', kind: 'box'}, {id: 'a', kind: 'sphere'}]}));
 });
+import {MODELS, pathPoint, circlePoint, worldPose, modelClips} from '../lib/scene.mjs';
+import {readModel, modelForFile, stageModels} from '../lib/model-files.mjs';
+import {dragonValley} from '../examples/scenes.mjs';
+const base3d = nodes => ({...spatial, seconds: 10, camera: undefined, nodes});
+test('models: only catalogue names and their own actions are accepted', () => {
+  assert.doesNotThrow(() => validateScene(dragonValley));
+  assert.doesNotThrow(() => validateScene(base3d([{id: 'h', kind: 'model', model: 'horse', action: 'gallop'}])));
+  for (const node of [
+    {id: 'h', kind: 'model', model: 'unicorn'}, {id: 'h', kind: 'model', model: 'horse', action: 'fly'},
+    {id: 'h', kind: 'model', model: 'horse', actions: [{type: 'wave', start: 0, end: 1}]},
+    {id: 'h', kind: 'model', model: '../../secret'}, {id: 'h', kind: 'model', model: 'horse', file: 'x.glb'},
+    {id: 'b', kind: 'box', model: 'horse'}, {id: 'e', kind: 'effect', effect: 'lava'}, {id: 'b', kind: 'box', speed: 2}
+  ]) assert.throws(() => validateScene(base3d([node])), JSON.stringify(node));
+  assert.throws(() => validateScene({...diagram, nodes: [{id: 'h', kind: 'model', model: 'horse'}]}));
+  for (const entry of Object.values(MODELS)) { assert.match(entry.file, /^[a-z0-9-]+\.glb$/); assert.equal(entry.licence, 'CC0 1.0'); assert.match(entry.sha256, /^[0-9a-f]{64}$/); }
+});
+test('paths and circles move at steady speed and face their travel', () => {
+  const path = {points: [[0, 0], [10, 0]], start: 0, end: 10};
+  assert.deepEqual(pathPoint(path, 0), [0, null, 0]);
+  assert.ok(Math.abs(pathPoint(path, 5)[0] - 5) < .05 && Math.abs(pathPoint(path, 10)[0] - 10) < 1e-9);
+  const ring = {center: [0, 2, 0], radius: 3, start: 0, end: 4, turns: 1};
+  assert.deepEqual(circlePoint(ring, 0), [3, 2, 0]); const q = circlePoint(ring, 1); assert.ok(Math.abs(q[0]) < 1e-9 && Math.abs(q[2] + 3) < 1e-9);
+  const scene = validateScene(base3d([{id: 'h', kind: 'model', model: 'horse', path}, {id: 'r', kind: 'model', model: 'dog', y: 1, circle: {...ring, center: [0, 5, 0]}}]));
+  assert.ok(Math.abs(worldPose(scene, scene.nodes[0], 5).heading - 90) < 1, 'moving +X faces 90 degrees');
+  assert.equal(worldPose(scene, scene.nodes[1], 1).y, 5);
+  assert.throws(() => validateScene(base3d([{id: 'h', kind: 'model', model: 'horse', path: {points: [[0, 0]], start: 0, end: 1}}])));
+  assert.throws(() => validateScene(base3d([{id: 'h', kind: 'model', model: 'horse', path, circle: ring}])));
+});
+test('attachments follow the parent and anchors must exist', () => {
+  const scene = validateScene(dragonValley), breath = scene.nodes.find(n => n.id === 'breath'), dragon = scene.nodes.find(n => n.id === 'dragon');
+  const a = worldPose(scene, breath, 5), d = worldPose(scene, dragon, 5);
+  assert.ok(Math.hypot(a.x - d.x, a.z - d.z) > 1 && Math.hypot(a.x - d.x, a.z - d.z) < 2 && a.y > d.y);
+  assert.throws(() => validateScene({...dragonValley, nodes: [...dragonValley.nodes.filter(n => n.id !== 'breath'), {...breath, anchor: 'tail'}]}));
+  assert.throws(() => validateScene({...dragonValley, nodes: [...dragonValley.nodes.filter(n => n.id !== 'breath'), {...breath, attachTo: 'nobody'}]}));
+});
+test('model actions cross-fade and fall back to the looping action', () => {
+  const king = {kind: 'model', model: 'king', actions: [{type: 'walk', start: 1, end: 3}, {type: 'wave', start: 3, end: 5, speed: 2}]};
+  assert.deepEqual(modelClips(king, .5), [{action: 'idle', time: .5, weight: 1}]);
+  const blend = modelClips(king, 1.1); assert.deepEqual(blend.map(c => c.action), ['idle', 'walk']); assert.ok(Math.abs(blend[0].weight + blend[1].weight - 1) < 1e-9);
+  assert.deepEqual(modelClips(king, 2), [{action: 'walk', time: 1, weight: 1}]);
+  assert.equal(modelClips(king, 4).at(-1).time, 2);
+  assert.deepEqual(modelClips(king, 6).map(c => c.action), ['idle']);
+  assert.deepEqual(modelClips({kind: 'model', model: 'castle'}, 1), []);
+});
+test('model files are served only by catalogue name and only when the hash matches', async () => {
+  assert.equal(modelForFile('dragon.glb'), 'dragon'); assert.equal(modelForFile('../dragon.glb'), null); assert.equal(modelForFile('secret.glb'), null);
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'hadron-models-test-'));
+  try {
+    await assert.rejects(readModel(root, 'dragon'), /not installed/);
+    await fs.mkdir(path.join(root, 'models')); await fs.writeFile(path.join(root, 'models', 'dragon.glb'), 'tampered');
+    await assert.rejects(readModel(root, 'dragon'), /does not match/);
+    await assert.rejects(stageModels(root, dragonValley, path.join(root, 'public')));
+  } finally { await fs.rm(root, {recursive: true, force: true}); }
+});

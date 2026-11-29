@@ -11,6 +11,7 @@ import {validateScene} from './lib/scene.mjs';
 import {base,revisionsRoot,jobsRoot,atomicJson} from './lib/paths.mjs';
 import {animationTiming} from './lib/voice.mjs';
 import {readVoice} from './lib/voice-files.mjs';
+import {modelForFile,readModel} from './lib/model-files.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url)),store=createStore(revisionsRoot),artifacts=new Map(),children=new Map();
 const records=path.join(base,'animation-artifacts');
 const ended=state=>['completed','failed','stopped'].includes(state);
@@ -89,12 +90,15 @@ const server=http.createServer(async(request,response)=>{
  try{
   if(request.method!=='GET'||request.headers.host!==new URL(origin).host)return deny();
   const pathname=new URL(request.url,origin).pathname;
-  response.setHeader('content-security-policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; frame-ancestors file: http://localhost:* http://127.0.0.1:*");
+  response.setHeader('content-security-policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' blob:; worker-src 'self' blob:; frame-ancestors file: http://localhost:* http://127.0.0.1:*");
   response.setHeader('x-content-type-options','nosniff');response.setHeader('referrer-policy','no-referrer');response.setHeader('cache-control','no-store');
   const match=pathname.match(/^\/embed\/([a-f0-9-]{36})$/);
   if(match){const artifact=[...artifacts.values()].find(item=>item.capability===match[1]);if(!artifact)return deny();const revision=await store.load(artifact.scope,artifact.revisionId);const encoded=Buffer.from(JSON.stringify({scene:revision.scene,voice:artifact.voice?`/voice/${artifact.capability}/${artifact.voice.takeId}.wav`:null})).toString('base64');response.setHeader('content-type','text/html');return response.end((await fs.readFile(path.join(root,'dist','embed.html'),'utf8')).replace('__SCENE_DATA__',encoded));}
   const audio=pathname.match(/^\/voice\/([a-f0-9-]{36})\/([a-f0-9-]{36})\.wav$/);
   if(audio){const artifact=[...artifacts.values()].find(item=>item.capability===audio[1]&&item.voice?.takeId===audio[2]);if(!artifact)return deny();const bytes=await readVoice(base,artifact.voice);const range=request.headers.range?.match(/^bytes=(\d+)-(\d*)$/);if(range){const start=Number(range[1]),end=Math.min(bytes.length-1,range[2]?Number(range[2]):bytes.length-1);if(start>end||start>=bytes.length){response.writeHead(416,{'content-range':`bytes */${bytes.length}`});return response.end();}response.writeHead(206,{'content-type':'audio/wav','accept-ranges':'bytes','content-range':`bytes ${start}-${end}/${bytes.length}`,'content-length':end-start+1});return response.end(bytes.subarray(start,end+1));}response.writeHead(200,{'content-type':'audio/wav','accept-ranges':'bytes','content-length':bytes.length});return response.end(bytes);}
+  // Catalogue models only, verified by hash; scene data can never name a path.
+  const model=pathname.match(/^\/models\/([a-z0-9-]+\.glb)$/);
+  if(model){const name=modelForFile(model[1]);if(!name)return deny();const bytes=await readModel(root,name);response.writeHead(200,{'content-type':'model/gltf-binary','content-length':bytes.length});return response.end(bytes);}
   if(!/^\/assets\/[a-zA-Z0-9_.-]+\.(js|css)$/.test(pathname))return deny();
   const bytes=await fs.readFile(path.join(root,'dist',pathname.slice(1)));response.setHeader('content-type',pathname.endsWith('.js')?'text/javascript':'text/css');response.end(bytes);
  }catch{deny();}
