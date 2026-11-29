@@ -1,7 +1,7 @@
 import {workspaceMessagePath,type UnifiedWorkspaceAction,type UnifiedWorkspaceState,type WorkspaceChat,type WorkspaceMessage} from './unifiedWorkspace'
 import {composeSharedContext,withSharedInstructions} from './attachmentContext'
 import {WORKSPACE_VISUAL_INSTRUCTION} from './workspaceVisuals'
-import {animationBlocks,WORKSPACE_ANIMATION_INSTRUCTION,ANIMATION_DOCUMENT_NAME,ANIMATION_SKILLS_DOCUMENT_NAME,animationSkillsText} from '../../../../../shared/hadronAnimation'
+import {animationBlocks,WORKSPACE_ANIMATION_INSTRUCTION,ANIMATION_DOCUMENT_NAME,ANIMATION_SKILLS_DOCUMENT_NAME,ANIMATION_CHECK_PREFIX,animationSkillsText} from '../../../../../shared/hadronAnimation'
 import {HADRON_DOCUMENT_MAX_COUNT} from '../../../../../shared/hadronDocuments'
 import {parseHadronImages,type HadronImage} from '../../../../../shared/hadronImages'
 
@@ -78,7 +78,8 @@ export class WorkspaceRunner {
   }
   const attached=parseHadronImages(followUp?followUp.images:branch?(source?.role==='user'?source.images:[]) : (chat.attachments??[]).flatMap(file=>file.image?[file.image]:[]))
   if(attached.length)question.images=attached
-  const images=parseHadronImages([...new Map([...path.flatMap(message=>message.images??[]),...attached].map(image=>[image.id,image])).values()])
+  // A Hadron animation-check picture belongs to its own check only; earlier ones would mislead later requests and use up the picture limit.
+  const images=parseHadronImages([...new Map([...path.flatMap(message=>message.role==='user'&&message.text.startsWith(ANIMATION_CHECK_PREFIX)?[]:message.images??[]),...attached].map(image=>[image.id,image])).values()])
   const request:WorkspaceRunRequest=structuredClone({id,chatId:chat.id,projectId:state.projectId,nativeWorkspaceId:chat.nativeWorkspaceId,workType:chat.workType,permission:chat.folder?chat.permission:'chat',agent:chat.agent,models:chat.models,maxTurns:chat.maxTurns,folder:chat.folder,question,answerId,path,...(images.length?{images}:{}),...(documents.length?{documents}:{})})
   // Build and validate locally before clearing the user's draft or showing an admitted task.
   let record:{request:WorkspaceRunRequest;handle:WorkspaceRunHandle;ended:boolean}|undefined

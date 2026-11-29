@@ -266,6 +266,10 @@ it('sends an animation self-check beneath the answer with its picture and scene,
  expect(f.request().documents?.some(item=>item.name===ANIMATION_DOCUMENT_NAME)).toBe(true)
  expect(f.state().chats.a.draft).toBe('My unsent idea')
  f.emit({text:'It looks right.',state:'completed'})
+ // The check picture is not carried into the next ordinary request on the same branch.
+ f.deps.dispatch({type:'draft',chatId:'a',text:'Now make the animation rainy'});await f.runner.send()
+ expect(f.request().question.text).toBe('Now make the animation rainy');expect(f.request().images).toBeUndefined()
+ f.emit({text:'Done',state:'completed'})
  await expect(f.runner.send(undefined,{chatId:'a',parentId:'missing',text:'Hadron animation check',images:[fixtureImage]})).rejects.toThrow('no longer available')
 })
 it('attaches the animation skills to animation requests only, before the scene, and never displaces the user\'s documents',async()=>{

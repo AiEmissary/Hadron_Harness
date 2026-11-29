@@ -950,6 +950,7 @@ export const MODELS = {
   "sha256": "9e923fef29388cca35f8eb473e95bc5ef32fea733682e9e54b6b944e3c055204"
  },
  "street-light": {
+  "anchors": {"lamp": [0, 3.72, 0.5]},
   "title": "Street Light",
   "description": "street light",
   "category": "prop",

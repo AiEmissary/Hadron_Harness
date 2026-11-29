@@ -123,7 +123,7 @@ export const SKILLS = [
     use: 'Rain, storms, moody city or village streets, anything wet, dark and atmospheric.',
     tips: [
       'lighting preset "night" with fog; look sky true, clouds 10 (overcast hides the stars), bloom 1-1.4 so lamps glow.',
-      'Each street lamp: the street-light model (its arm points to -X at rotation 0; rotation 180 points it to +X) plus a "light" object under the lamp head, 0.9 m along the arm at y 3.7, warm colour, intensity 5-8.',
+      'Each street lamp: the street-light model plus a "light" object with "attachTo" that lamp and "anchor":"lamp" (width 0.12, warm colour, intensity 5-8); it sits under the lamp head however the lamp is turned. The lamp head reaches 0.5 m toward the way the lamp faces (rotation), so turn lamps to face the street.',
       'Wet ground: a stone or tiles texture with finish "shiny" reflects the lamps.',
       'Rain: an effect "rain" with width covering the visible area (25-40) and height 12-16; count 1200-2000 for heavy rain.',
       'Keep someone moving through the light pools so the eye has a path to follow.'
@@ -139,8 +139,8 @@ export const SKILLS = [
         {id: 'house-left', kind: 'model', model: 'town-house', x: -7, z: -4, rotation: 90}, {id: 'house-left-2', kind: 'model', model: 'town-house', x: -7, z: -14, rotation: 90},
         {id: 'house-right', kind: 'model', model: 'fantasy-house', x: 7, z: -6, rotation: -90}, {id: 'house-right-2', kind: 'model', model: 'house', x: 7.5, z: -16, rotation: -90},
         ...[[-3, 2], [3, -4], [-3, -10]].flatMap(([x, z], i) => [
-          {id: 'street-light-' + i, kind: 'model', model: 'street-light', x, z, rotation: x < 0 ? 180 : 0},
-          {id: 'lamp-' + i, kind: 'light', x: x + (x < 0 ? .9 : -.9), y: 3.7, z, width: .2, color: '#ffcf8a', intensity: 7}
+          {id: 'street-light-' + i, kind: 'model', model: 'street-light', x, z, rotation: x < 0 ? 90 : -90},
+          {id: 'lamp-' + i, kind: 'light', attachTo: 'street-light-' + i, anchor: 'lamp', width: .12, color: '#ffcf8a', intensity: 7}
         ]),
         {id: 'walker', kind: 'model', model: 'hoodie', action: 'walk', path: {points: [[0.5, -14], [0, 4]], start: 0, end: 8}},
         {id: 'rain', kind: 'effect', effect: 'rain', z: -4, width: 34, height: 14, count: 1600}
