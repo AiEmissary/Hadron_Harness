@@ -1,3 +1,11 @@
+# Blank animation preview correction — 30 November 2026
+
+A live rainy-street scene was accepted by the native runtime but rejected by an older compiled preview because it lacked the street-light model's lamp anchor. The saved scene was intact. Rebuilding the isolated preview restored playback in the user's existing window without restarting Hadron or sending another provider request. Vite now records the renderer/schema/catalogue input hashes and compiled output hashes; the bridge refuses stale/mismatched builds with an explicit update message. Initial decode/validation failures also render a visible error instead of leaving the pane blank.
+
+Passed: all 20 runtime tests, browser regression for the lamp anchor and an intentionally invalid embedded scene, replay of the user's saved scene in an isolated diagnostic, and the full desktop audit with synthetic microphone recording/playback, MP4 export, retakes, agent switches, 3D preview, AI-check handover, cancellation and restart recovery. Actual playback was then visually confirmed in the user's window. No user scene/chat content is part of the source backup. The installer is unchanged.
+
+---
+
 # Animation skills — 29 November 2026
 
 Animation requests now carry "Hadron animation skills": ten recipes with tested example scenes (cinematic camera, people acting and sitting, a fire-breathing dragon, galloping horses, rainy night street, snowy forest, sunset sea, campfire night, cartoon, 2D explainer) that the agents read and adapt. Reopen Hadron through the desktop shortcut to load this build. The installer is unchanged.

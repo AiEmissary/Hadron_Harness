@@ -12,6 +12,7 @@ import {base,revisionsRoot,jobsRoot,atomicJson} from './lib/paths.mjs';
 import {animationTiming} from './lib/voice.mjs';
 import {readVoice} from './lib/voice-files.mjs';
 import {modelForFile,readModel} from './lib/model-files.mjs';
+import {assertPreviewBuild} from './lib/preview-build.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url)),store=createStore(revisionsRoot),artifacts=new Map(),children=new Map(),checks=new Map();
 const records=path.join(base,'animation-artifacts');
 const ended=state=>['completed','failed','stopped'].includes(state);
@@ -36,6 +37,7 @@ async function handle(command){
  const id=safeId(command.artifactId);
  if(!/^[a-f0-9]{64}$/.test(id))throw Error('Invalid saved animation');
  if(command.method==='prepare'){
+  await assertPreviewBuild(root);
   const scene=validateScene(command.scene),scope=command.scope;
   safeId(scope.projectId);safeId(scope.chatId);
   let artifact=artifacts.get(id);

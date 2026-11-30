@@ -45,6 +45,8 @@ The HTTP server binds only to 127.0.0.1, checks Host/Origin and uses an ephemera
 
 ## Checks
 
+Run `node scripts/check-embedded-preview.mjs` after building to check the compiled catalogue's lamp attachment and visible feedback for an invalid scene. Vite writes `dist/preview-build.json` only after writing the build: it records source/schema/catalogue and compiled output hashes. The native bridge checks it before preparing a scene, so copying changed source files without rebuilding reports that the preview needs updating. Run `node node_modules/vite/bin/vite.js build` in the installed runtime after source updates; saved scenes and voice takes are not changed. Initial scene decode/validation errors are also caught inside the embedded React boundary and shown visibly.
+
 ```powershell
 node --test test/*.test.mjs
 node scripts/check-preview.mjs
