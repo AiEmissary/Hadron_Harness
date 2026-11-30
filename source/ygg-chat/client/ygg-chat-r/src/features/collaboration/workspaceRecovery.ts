@@ -1,4 +1,5 @@
 import {workspaceRunFailureText} from './workspaceRunner'
+import {continuationFailure} from '../../../../../shared/workspaceContinuation'
 import {IndependentJobMissing} from './independentClient'
 import {workspaceSharedFailureText} from './workspaceSharedFailure'
 import {workspaceActivity,sharedWorkspaceActivity} from './workspaceActivity'
@@ -23,7 +24,7 @@ export function observeWorkspaceJob(session:WorkspaceSession,chatId:string,deps:
  let finishingShared=false,sharedNeedsReconnect=false,disposed=false,timer:ReturnType<typeof setTimeout>|undefined,controller:{dispose():void;stop():Promise<void>;recover():Promise<void>}|undefined,reading:Promise<void>|undefined
  const workspace=initial.nativeWorkspaceId??initial.id,id=reference.id,uiJob=initial.jobId??id
  const current=()=>session.getSnapshot().state.chats[chatId]
- const error=(text:string|null)=>{if(!disposed)session.error(chatId,text)}
+ const error=(text:string|null)=>{if(!disposed){session.error(chatId,text);const failure=continuationFailure(text),last=current().messages.at(-1);if(failure&&last?.state==='failed'&&last.origin?.id===id&&last.failure!==failure)session.dispatch({type:'message',chatId,message:{...last,failure}})}}
  const settle=(ended:boolean)=>{
   if(disposed)return
   session.dispatch({type:'job',chatId,id:uiJob,state:ended?'idle':'running'})
@@ -95,7 +96,7 @@ export function observeWorkspaceJob(session:WorkspaceSession,chatId:string,deps:
      parent=nextId
     }
     if(view.workersEnded&&!turns.length)reply('This conversation ended before a reply was saved.','failed',{kind:'continuous',id,nodeId:'empty'})
-    error(view.state==='failed'?'This conversation stopped before its turn limit. Saved replies are available.':null);settle(view.workersEnded)
+    error(view.state==='failed'?'This conversation stopped: '+(view.reason??view.turns.at(-1)?.errorCode??'unknown failure')+'. Saved replies are available.':null);settle(view.workersEnded)
    }else{
     const view=await deps.project.status(id);if(disposed)return
     const projected=projectHistoryChat(initial.projectId,view)

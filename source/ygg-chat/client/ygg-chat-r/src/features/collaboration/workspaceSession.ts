@@ -1,6 +1,8 @@
 import {initialUnifiedWorkspace,unifiedWorkspaceReducer,workspaceModelsWithDefaults,type UnifiedWorkspaceState,type UnifiedWorkspaceAction,type WorkspaceChat} from './unifiedWorkspace'
 import {WorkspaceRunner,type WorkspaceRunTransport} from './workspaceRunner'
 import type {WorkspaceModelPreferences} from './workspaceModelPreferences'
+import {WorkspaceContinuations,type ContinuationServices} from './workspaceContinuation'
+import type {ContinuationPolicy} from '../../../../../shared/workspaceContinuation'
 
 export interface WorkspaceSnapshot {state:UnifiedWorkspaceState;errors:Record<string,string|null>;selections:Record<string,ReadonlySet<string>>}
 /** Synchronous state ownership prevents double Send and stale async events from crossing chats. */
@@ -8,6 +10,7 @@ export class WorkspaceSession {
  private snapshot:WorkspaceSnapshot
  private listeners=new Set<()=>void>()
  private readonly runner:WorkspaceRunner
+ private continuations?:WorkspaceContinuations
  private recovered=new Map<string,{stop():Promise<void>;recover():Promise<void>;dispose():void}>()
  constructor(projectId:string,chatId:string,transport:WorkspaceRunTransport,id:()=>string=()=>crypto.randomUUID(),initialChat?:WorkspaceChat,private modelPreferences?:WorkspaceModelPreferences){
   const models={...initialChat?.models,...modelPreferences?.load()}
@@ -18,6 +21,16 @@ export class WorkspaceSession {
   this.runner=new WorkspaceRunner({getState:()=>this.snapshot.state,dispatch:action=>this.dispatch(action),transport,id,error:(chatId,error)=>this.error(chatId,error)})
  }
  getSnapshot=()=>this.snapshot
+ enableContinuations(services:ContinuationServices){this.continuations?.dispose();this.continuations=new WorkspaceContinuations({...services,state:()=>this.snapshot.state,dispatch:action=>this.dispatch(action),subscribe:this.subscribe,resume:input=>this.runner.send(undefined,undefined,input),id:()=>crypto.randomUUID()})}
+ async continueWhen(chatId:string,policy:ContinuationPolicy){try{if(!this.continuations)throw Error('Automatic continuation needs the updated Hadron desktop app.');await this.continuations.arm(chatId,policy);this.error(chatId,null)}catch(error){this.error(chatId,error instanceof Error?error.message:'The continuation could not be saved.')}}
+ async cancelContinuation(chatId:string){
+  const previous=this.snapshot.state.chats[chatId]?.continuation
+  try{await this.continuations?.cancel(chatId);return true}catch{
+   const message='The cancellation could not be saved. Keep Hadron open and try cancelling again before closing it.'
+   if(previous&&!this.snapshot.state.chats[chatId]?.continuation)this.dispatch({type:'continuation',chatId,plan:{...previous,status:'attention',message}})
+   this.error(chatId,message);return false
+  }
+ }
  startedHere(chatId:string,id:string){return this.runner.startedHere(chatId,id)}
  subscribe=(listener:()=>void)=>{this.listeners.add(listener);return()=>{this.listeners.delete(listener)}}
  private emit(){for(const listener of this.listeners)listener()}
@@ -47,9 +60,11 @@ export class WorkspaceSession {
  }
  async send(){
   const chatId=this.snapshot.state.activeChatId
+  if(this.snapshot.state.chats[chatId]?.continuation){if(!await this.cancelContinuation(chatId))return}else void this.cancelContinuation(chatId)
   try{await this.runner.send()}catch(error){this.error(chatId,error instanceof Error?error.message:'The message could not be sent.')}
  }
  async branch(chatId:string,messageId:string,text:string):Promise<boolean>{
+  if(this.snapshot.state.chats[chatId]?.continuation){if(!await this.cancelContinuation(chatId))return false}else void this.cancelContinuation(chatId)
   try{await this.runner.send({chatId,messageId,text});return true}
   catch(error){this.error(chatId,error instanceof Error?error.message:'The branch could not be sent.');return false}
  }
@@ -60,7 +75,7 @@ export class WorkspaceSession {
  }
  attachRecovery(chatId:string,control:{stop():Promise<void>;recover():Promise<void>;dispose():void}){this.recovered.get(chatId)?.dispose();this.recovered.set(chatId,control)}
  endRecovery(chatId:string){this.recovered.get(chatId)?.dispose();this.recovered.delete(chatId)}
- stop(chatId=this.snapshot.state.activeChatId){return this.recovered.get(chatId)?.stop()??this.runner.stop(chatId)}
+ async stop(chatId=this.snapshot.state.activeChatId){if(this.snapshot.state.chats[chatId]?.continuation)await this.cancelContinuation(chatId);else void this.cancelContinuation(chatId);return this.recovered.get(chatId)?.stop()??this.runner.stop(chatId)}
  recover(chatId=this.snapshot.state.activeChatId){return this.recovered.get(chatId)?.recover()??this.runner.recover(chatId)}
- dispose(){this.runner.dispose();for(const control of this.recovered.values())control.dispose();this.recovered.clear();this.listeners.clear()}
+ dispose(){this.continuations?.dispose();this.runner.dispose();for(const control of this.recovered.values())control.dispose();this.recovered.clear();this.listeners.clear()}
 }

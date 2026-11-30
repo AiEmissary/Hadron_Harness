@@ -36,7 +36,8 @@ export function UnifiedWorkspace(props:UnifiedWorkspaceProps){
  return <UnifiedChatSurface chat={chat} providers={props.providers} help={props.help} connections={props.connections} reasoningControl={props.reasoningControl}
   error={snapshot.errors[chat.id]??undefined} canSend={canBranch&&!!chat.draft.trim()} canBranch={canBranch} onBranch={(messageId,text)=>session.branch(chat.id,messageId,text)} onCheckAnimation={canBranch?(messageId,text,image)=>session.checkAnimation(chat.id,messageId,text,image):undefined} selectedIds={snapshot.selections[chat.id]}
   onDraft={text=>session.dispatch({type:'draft',chatId:chat.id,text})} onSend={()=>void session.send()} onStop={()=>void session.stop(chat.id)}
-  onConfigure={next=>safely(()=>session.dispatch({type:'configure',chatId:chat.id,...next}))}
+  onConfigure={next=>{void session.cancelContinuation(chat.id).then(cancelled=>{if(cancelled)safely(()=>session.dispatch({type:'configure',chatId:chat.id,...next}))})}}
+  onContinueWhen={policy=>session.continueWhen(chat.id,policy)} onCancelContinuation={()=>session.cancelContinuation(chat.id)}
   onFile={()=>void files()} onFolder={mode=>void folder(mode)} onRemoveFolder={index=>void removeFolder(index)}
   onLatest={id=>{const last=id?chat.messages.find(message=>message.id===id):chat.messages.at(-1);if(last)session.dispatch({type:'select-message',chatId:chat.id,id:last.id});session.dispatch({type:'follow-updates',chatId:chat.id,value:true})}}
   onRemoveFile={id=>session.dispatch({type:'attachments',chatId:chat.id,files:(chat.attachments??[]).filter(file=>file.id!==id)})}

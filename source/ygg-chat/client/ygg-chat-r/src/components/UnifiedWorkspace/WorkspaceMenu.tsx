@@ -1,5 +1,7 @@
 import {ProviderAllowance} from './ProviderAllowance'
 import {WebToolStatus} from './WebToolStatus'
+import {ContinueWhen} from './ContinueWhen'
+import type {ContinuationPolicy} from '../../../../../shared/workspaceContinuation'
 import {useEffect,useRef,type ReactNode} from 'react'
 import type {ParticipantOption} from '../../features/collaboration/setup'
 import type {WorkspaceAgent,WorkspaceChat,WorkspaceModel,WorkspacePermission,WorkspaceWorkType} from '../../features/collaboration/unifiedWorkspace'
@@ -7,10 +9,11 @@ import type {WorkspaceAgent,WorkspaceChat,WorkspaceModel,WorkspacePermission,Wor
 export interface WorkspaceMenuProps {
  open:boolean;chat:WorkspaceChat;providers:ReadonlyArray<ParticipantOption>;connections?:ReactNode;
  onClose():void;
+ onContinueWhen?(policy:ContinuationPolicy):Promise<void>;onCancelContinuation?():void;
  onConfigure(next:{workType?:WorkspaceWorkType;agent?:WorkspaceAgent;permission?:WorkspacePermission;models?:WorkspaceChat['models'];maxTurns?:number}):void;
 }
 /** The requested setup controls live exclusively in the composer's three-dot pop-up. */
-export function WorkspaceMenu({open,chat,providers,connections,onClose,onConfigure}:WorkspaceMenuProps){
+export function WorkspaceMenu({open,chat,providers,connections,onClose,onConfigure,onContinueWhen,onCancelContinuation}:WorkspaceMenuProps){
  const panel=useRef<HTMLDivElement>(null)
  useEffect(()=>{
   if(!open)return
@@ -32,6 +35,7 @@ export function WorkspaceMenu({open,chat,providers,connections,onClose,onConfigu
    <button type='button' aria-pressed={chat.permission==='agent'} disabled={busy||chat.workType==='continuous'} onClick={()=>onConfigure({permission:'agent'})}>Agent</button>
   </div>
   <p className='hadron-v2-hint'>{chat.permission==='chat'?'Chat, search online and read public pages or attached files.':'Search online, read public pages, change files and run project work in your chosen folder.'}</p>
+  <ContinueWhen chat={chat} onContinue={onContinueWhen} onCancel={onCancelContinuation}/>
   <WebToolStatus/>
   {chat.workType==='continuous'&&<section aria-label='Conversation turn limit' className='hadron-v2-turn-limit'><label>Conversation turns<input aria-label='Conversation turns' type='number' min={1} max={100} value={chat.maxTurns} disabled={busy} onChange={event=>{const maxTurns=Number(event.target.value);if(Number.isInteger(maxTurns)&&maxTurns>=1&&maxTurns<=100)onConfigure({maxTurns})}}/></label><p className='hadron-v2-hint'>Stops when both agents agree on a conclusion, or at your turn limit (up to 100).</p></section>}
   {(chat.workType==='individual'?[chat.agent]:['a','b'] as const).map(agent=><fieldset key={agent} disabled={busy}>

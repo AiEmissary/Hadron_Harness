@@ -1,4 +1,5 @@
 import type {HadronProvider} from '../../../../../shared/hadronProviders'
+import type {WorkspaceContinuation,WorkspaceFailure} from '../../../../../shared/workspaceContinuation'
 
 export interface WorkspaceAttachment {id:string;name:string;text:string;image?:import('../../../../../shared/hadronImages').HadronImage;searchable?:true}
 export type WorkspaceAgent='a'|'b'
@@ -12,6 +13,7 @@ export interface WorkspaceMessage {
   origin?:{kind:'independent'|'shared'|'continuous'|'project';id:string;nodeId:string;fullContext?:boolean};
   activity?:Array<{time?:string;label:string;state:string}>;
   edited?:boolean;
+  failure?:WorkspaceFailure;
   note?:string;
   context?:string;
   images?:import('../../../../../shared/hadronImages').HadronImage[];
@@ -26,6 +28,7 @@ export interface WorkspaceChat {
   folderDetached?:boolean;folderBookmarkSlot?:'a'|'b'|'shared'|'continuous';
   folder?:{id:string;label:string;paths?:string[];workspaceId?:string;slot?:'a'|'b'|'shared'|'continuous'};
   nativeJob?:WorkspaceNativeJob;attachments?:WorkspaceAttachment[];
+  continuation?:WorkspaceContinuation;
 }
 export interface UnifiedWorkspaceState {
   projectId:string;activeChatId:string;chats:Record<string,WorkspaceChat>;
@@ -58,6 +61,7 @@ export type UnifiedWorkspaceAction=
   |{type:'native-job';chatId:string;job:WorkspaceNativeJob}
   |{type:'attachments';chatId:string;files:WorkspaceAttachment[]}
   |{type:'instructions';chatId:string;text:string|undefined}
+  |{type:'continuation';chatId:string;plan:WorkspaceContinuation|undefined}
   |{type:'replace-messages';chatId:string;messages:WorkspaceMessage[];selectedId:string|null;select?:boolean}
   |{type:'job';chatId:string;id:string|null;state:WorkspaceChat['jobState']}
   |{type:'message';chatId:string;message:WorkspaceMessage}
@@ -81,6 +85,7 @@ export function unifiedWorkspaceReducer(state:UnifiedWorkspaceState,action:Unifi
   let next:WorkspaceChat
   switch(action.type){
     case 'draft':next={...chat,draft:action.text};break
+    case 'continuation':next={...chat,continuation:action.plan};break
     case 'scroll':next={...chat,scrollTop:Math.max(0,action.top),followLatest:action.following??chat.followLatest};break
     case 'follow-updates':next={...chat,followBranch:action.value};break
     case 'select-message':

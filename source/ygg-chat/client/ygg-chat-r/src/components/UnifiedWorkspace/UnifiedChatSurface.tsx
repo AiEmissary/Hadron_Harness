@@ -21,6 +21,7 @@ export interface UnifiedChatSurfaceProps {
  /** Present only when the chat is idle with a connected agent: sends a rendered animation check beneath an answer. */
  onCheckAnimation?(messageId:string,text:string,image:import('../../../../../shared/hadronImages').HadronImage):Promise<boolean>;
  onDraft(text:string):void;onSend():void;onStop():void;
+ onContinueWhen?:WorkspaceMenuProps['onContinueWhen'];onCancelContinuation?():void;
  onConfigure:WorkspaceMenuProps['onConfigure'];onFile():void;onFolder(mode?:'add'|'replace'):void;onRemoveFolder?(index?:number):void;
  onRemoveFile?(id:string):void;onLatest(id?:string):void;
  onSelect(id:string,multiple?:boolean):void;onSelection(ids:string[]):void;onMessageAction(action:MessageAction,ids:string[],excerpts?:MessageExcerpts):void;onScroll(top:number,following:boolean):void;
@@ -219,6 +220,7 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
    {(away||path.length>0&&chat.selectedId!==path.at(-1)?.id)&&<button className='hadron-v2-latest' aria-label='Go to latest message' onClick={()=>{props.onLatest(path.at(-1)?.id);follow.current=true;setAway(false);onScroll(transcript.current?.scrollHeight??0,true);transcript.current?.scrollTo({top:transcript.current.scrollHeight,behavior:'smooth'})}}><ArrowDown size={18}/></button>}
    <div className='hadron-v2-composer' data-workspace-composer='true'>
     {error&&<p role='alert' className='hadron-v2-inline-error'>{error}</p>}
+    {chat.continuation&&<p role='status' className='hadron-v2-hint'>{chat.continuation.status==='attention'?'Continuation needs attention · '+chat.continuation.message:chat.continuation.status==='dispatching'?'Continuing the saved task…':`Waiting to continue · next attempt ${new Date(chat.continuation.nextAt).toLocaleString()}. Manage in the three-dot pop-up.`}</p>}
     {chat.folder&&(chat.folder.paths??[chat.folder.label]).map(folder=><p key={folder} className='hadron-v2-folder' title={folder}>{folder}</p>)}
     {!chat.folder&&chat.permission==='agent'&&<p className='hadron-v2-hint'>No folder attached · questions use Chat permissions. Attach a folder when you want file or coding work.</p>}
     <textarea ref={input} aria-label='Message' placeholder='Type your message…' value={chat.draft} onChange={event=>onDraft(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();if(canSend)onSend()}}}/>
@@ -227,7 +229,7 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
      <div className='hadron-v2-toolbar-actions'>
       {help}
       <div className='hadron-v2-setup-anchor'><button aria-label='Chat setup' aria-expanded={menu} data-workspace-menu-toggle onClick={()=>setMenu(current=>!current)}><MoreHorizontal size={20}/></button>
-       <WorkspaceMenu open={menu} chat={chat} providers={providers} connections={connections} onConfigure={onConfigure} onClose={()=>setMenu(false)}/>
+       <WorkspaceMenu open={menu} chat={chat} providers={providers} connections={connections} onConfigure={onConfigure} onContinueWhen={props.onContinueWhen} onCancelContinuation={props.onCancelContinuation} onClose={()=>setMenu(false)}/>
       </div>
       {reasoningControl}
       <div className='hadron-v2-setup-anchor'><button aria-label='Attach file or folder' aria-expanded={attachments} onClick={()=>setAttachments(value=>!value)}><Paperclip size={18}/></button>

@@ -10,6 +10,19 @@ import {ANIMATION_DOCUMENT_NAME,WORKSPACE_ANIMATION_INSTRUCTION} from '../../../
 import {composeSharedContext,withSharedInstructions} from './attachmentContext'
 import {workspaceHandoverContext} from './workspaceContext'
 
+it('continues a saved failure with a fresh request without sending an unsent draft or attachment',async()=>{
+ const f=fixture();f.deps.dispatch({type:'draft',chatId:'a',text:'Original task'});await f.runner.send();f.emit({text:'Created the first file.',state:'failed',error:'rate_limit_exceeded'})
+ const chat=f.state().chats.a,parentId=chat.messages.at(-1)!.id
+ f.deps.dispatch({type:'draft',chatId:'a',text:'Do not send my new draft'})
+ f.deps.dispatch({type:'attachments',chatId:'a',files:[{id:'unsent',name:'Unsent.txt',text:'Private unsent attachment'}]})
+ await f.runner.send(undefined,undefined,{chatId:'a',parentId,id:'automatic-attempt',compact:true,maxTurns:4})
+ const request=f.request()!
+ expect(request).toMatchObject({id:'automatic-attempt',continuation:{compact:true},maxTurns:4,question:{parentId}})
+ expect(JSON.stringify(request)).not.toContain('Do not send my new draft');expect(JSON.stringify(request)).not.toContain('Private unsent attachment')
+ expect(request.path.some(message=>message.text==='Created the first file.')).toBe(true)
+ expect(f.state().chats.a.draft).toBe('Do not send my new draft');expect(f.state().chats.a.attachments).toHaveLength(1)
+})
+
 it('summarises saved animation recipes in handovers while the exact scene travels as a document',()=>{
  const text=workspaceHandoverContext([{id:'old-instructions',parentId:null,role:'user',state:'completed',text:'Create an animation',context:composeSharedContext(WORKSPACE_ANIMATION_INSTRUCTION,[{id:'source',name:'Source.txt',text:'Retained source'}])},{id:'scene',parentId:'old-instructions',role:'assistant',agent:'a',state:'completed',text:fixtureAnimationReply}], 'Please edit the saved scene.','b')
  expect(text).toContain('Blue ball');expect(text).toContain('saved')

@@ -18,9 +18,9 @@ export function individualWorkspaceTransport(deps:{client:Client;workspaceId:str
   const model=request.models[request.agent]
   if(!model?.provider||!model.modelName)throw Error('Choose the agent provider and model')
   const parent=request.path.at(-1)
-  const nativeParent=workspaceHistorySize(request.path)<20000&&!request.path.some(message=>message.edited||message.note||animationBlocks(message.text).length)&&parent?.role==='assistant'&&parent.state==='completed'&&parent.agent===request.agent&&parent.provider===model.provider&&parent.origin?.kind==='independent'?{jobId:parent.origin.id,kind:'response' as const}:undefined
+  const nativeParent=!request.continuation&&workspaceHistorySize(request.path)<20000&&!request.path.some(message=>message.edited||message.note||animationBlocks(message.text).length)&&parent?.role==='assistant'&&parent.state==='completed'&&parent.agent===request.agent&&parent.provider===model.provider&&parent.origin?.kind==='independent'?{jobId:parent.origin.id,kind:'response' as const}:undefined
   // Native branch continuity is rebuilt by the host. Imported text remains explicit context.
-  const context=workspaceHandoverContext(nativeParent?[]:request.path,request.question.context??'',request.agent)
+  const context=workspaceHandoverContext(nativeParent?[]:request.path,request.question.context??'',request.agent,request.continuation?.compact?Math.min(16000,Math.max(8000,(request.question.context?.length??0)+2000)):16000)
   const store=deps.store(request)
   if(store.read())throw Error('There is a saved task to reconnect before sending another message')
   let last:IndependentJobView|undefined,started=false,stoppedBeforeLaunch=false,launch:Promise<boolean>|undefined,agentId:string|undefined

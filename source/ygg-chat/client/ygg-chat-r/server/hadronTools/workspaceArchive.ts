@@ -3,6 +3,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import type {WorkspaceChat,WorkspaceMessage} from '../../src/features/collaboration/unifiedWorkspace.js'
 import {isHadronProvider} from '../../../../shared/hadronProviders.js'
 import {RETENTION_MS,type RecycleEntry} from './recycleBin.js'
+import {cleanContinuation} from '../../../../shared/workspaceContinuation.js'
 
 interface Database {exec(sql:string):unknown;prepare(sql:string):any}
 interface Stored {owner:string;project:string;revision:number;body:string}
@@ -32,6 +33,7 @@ export class WorkspaceArchive {
    typeof value.title!=='string'||value.title.length>1000||!['individual','together','continuous'].includes(value.workType)||!['chat','agent'].includes(value.permission)||!['a','b'].includes(value.agent)||
    typeof value.draft!=='string'||value.draft.length>16000||!Number.isSafeInteger(value.maxTurns)||value.maxTurns<1||value.maxTurns>100||!Array.isArray(value.messages)||value.messages.length>10000)throw Error('Invalid saved conversation')
   const messages=value.messages.map(message=>{
+   if(message.failure!==undefined&&!['usage','billing','context'].includes(message.failure))throw Error('Invalid saved failure')
    if(!message||typeof message.id!=='string'||!message.id||message.id.length>256||!(message.parentId===null||typeof message.parentId==='string')||
     !['user','assistant'].includes(message.role)||typeof message.text!=='string'||message.text.length>1000000||!['running','completed','failed','stopped'].includes(message.state)||
     message.note!==undefined&&(typeof message.note!=='string'||message.note.length>8000)||message.context!==undefined&&(typeof message.context!=='string'||message.context.length>16000))throw Error('Invalid saved message')
@@ -56,6 +58,8 @@ export class WorkspaceArchive {
    folderDetached:value.folderDetached===true||undefined,folderBookmarkSlot:['a','b','shared','continuous'].includes(value.folderBookmarkSlot??'')?value.folderBookmarkSlot:undefined,draft:value.draft,selectedId:value.selectedId,messages,scrollTop:Number.isFinite(value.scrollTop)?Math.max(0,value.scrollTop):0,followLatest:value.followLatest!==false,followBranch:value.followBranch!==false,
    attachments:attachments.map(file=>({id:file.id,name:file.name,text:file.text,...(file.image?{image:parseHadronImages([file.image])[0]}:{}),...(file.searchable?{searchable:true as const}:{})})),nativeJob:value.nativeJob&&['independent','shared','continuous','project'].includes(value.nativeJob.kind)&&typeof value.nativeJob.id==='string'&&value.nativeJob.id.length<=160?{kind:value.nativeJob.kind,id:value.nativeJob.id}:undefined,
    jobId:typeof value.jobId==='string'&&value.jobId.length<=160?value.jobId:null,jobState:value.jobState==='idle'?'idle':'unknown'}
+  const continuation=cleanContinuation(value.continuation)
+  if(continuation&&seen.get(continuation.anchorId)?.role==='assistant')chat.continuation=continuation
   if(Buffer.byteLength(JSON.stringify(chat))>32*1024*1024)throw Error('Conversation exceeds the local archive size limit')
   return chat
  }

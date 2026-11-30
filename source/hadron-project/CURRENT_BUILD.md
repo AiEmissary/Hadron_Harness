@@ -1,3 +1,9 @@
+# Continue when credits or limits return — 30 November 2026
+
+After a failed task, the three-dot pop-up offers Continue when: wait for a reported reset, retry every 30 minutes, or continue immediately with a shorter context handover. Saved, cancellable plans work in Agent A/B only, Work together and Continuous modes. Attempts retain the saved branch and folder scope, preserve unsent drafts and use remaining continuous turns. Unknown launches are recovered rather than blindly resent. See CONTINUE_WHEN.md for behaviour, tests and limitations. Hadron must be open; after closing, reopen the saved chat to make its wait eligible. The installer is unchanged.
+
+---
+
 # Blank animation preview correction — 30 November 2026
 
 A live rainy-street scene was accepted by the native runtime but rejected by an older compiled preview because it lacked the street-light model's lamp anchor. The saved scene was intact. Rebuilding the isolated preview restored playback in the user's existing window without restarting Hadron or sending another provider request. Vite now records the renderer/schema/catalogue input hashes and compiled output hashes; the bridge refuses stale/mismatched builds with an explicit update message. Initial decode/validation failures also render a visible error instead of leaving the pane blank.

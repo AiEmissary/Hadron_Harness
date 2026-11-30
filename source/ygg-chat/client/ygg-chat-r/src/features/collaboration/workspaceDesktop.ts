@@ -90,6 +90,9 @@ export class DesktopWorkspaceRuntime {
    for(const related of loaded.related)this.session.open(related)
    this.session.dispatch({type:'select-chat',id})
    this.persistence=new WorkspacePersistence(this.session,this.native.workspaceArchive,loaded.archived)
+   this.session.enableContinuations({checkpoint:id=>this.persistence.flush(id),allowance:provider=>this.native.collaboration.providerAllowance(provider),prepare:async(id,folderRequired)=>{
+    if(folderRequired){await this.restoreFolder(id);if(!this.session.getSnapshot().state.chats[id]?.folder)throw Error('The saved folder is unavailable. Attach it again before continuing.')}
+   }})
    this.detachAlerts=watchWorkspaceCompletions(this.session)
    this.actions=new WorkspaceActions({session:this.session,persistence:this.persistence,api:this.native.workspaceArchive,load:async destination=>{
     const metadata=await this.loader.conversation(destination)

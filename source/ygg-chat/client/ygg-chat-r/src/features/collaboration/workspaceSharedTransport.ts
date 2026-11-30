@@ -22,8 +22,8 @@ export function sharedWorkspaceTransport(deps:{client:Client;workspaceId:string;
    return {id,...model}
   })
   const selected=request.path.at(-1),parent=selected?.origin
-  const parentSessionId=workspaceHistorySize(request.path)<20000&&!request.path.some(message=>message.edited||message.note)&&selected?.role==='assistant'&&selected.state==='completed'&&parent?.kind==='shared'?parent.id.replace(/^shared:/,''):undefined
-  const context=workspaceHandoverContext(parentSessionId?[]:request.path,request.question.context??'',request.agent)
+  const parentSessionId=!request.continuation&&workspaceHistorySize(request.path)<20000&&!request.path.some(message=>message.edited||message.note)&&selected?.role==='assistant'&&selected.state==='completed'&&parent?.kind==='shared'?parent.id.replace(/^shared:/,''):undefined
+  const context=workspaceHandoverContext(parentSessionId?[]:request.path,request.question.context??'',request.agent,request.continuation?.compact?Math.min(16000,Math.max(8000,(request.question.context?.length??0)+2000)):16000)
   const store=deps.store(request)
   if(store.read())throw Error('There is a saved shared task to reconnect before sending another message')
   let started=false,disposed=false,stoppedBeforeLaunch=false,posted=false,launch:Promise<void>|undefined,settling=false,admitted:AdmissionState|undefined,agentId:string|undefined

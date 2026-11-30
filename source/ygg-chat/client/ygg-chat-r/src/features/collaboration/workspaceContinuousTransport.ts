@@ -14,8 +14,8 @@ export function continuousWorkspaceTransport(deps:{
   const a=request.models.a,b=request.models.b
   if(!a?.provider||!a.modelName||!b?.provider||!b.modelName)throw Error('Choose both agent providers and models')
   const selected=request.path.at(-1),parent=selected?.origin
-  const continuation=!request.path.some(message=>message.edited||message.note)&&selected?.role==='assistant'&&parent?.kind==='continuous'&&parent.fullContext?parent.id:undefined
-  const context=continuation||!request.path.length?'':workspaceHandoverContext(request.path,'',request.agent)
+  const continuation=!request.continuation&&!request.path.some(message=>message.edited||message.note)&&selected?.role==='assistant'&&parent?.kind==='continuous'&&parent.fullContext?parent.id:undefined
+  const context=continuation||!request.path.length?'':workspaceHandoverContext(request.path,'',request.agent,request.continuation?.compact?8000:16000)
   const goal=context?`Previous selected conversation:\n${context}\n\nCurrent instruction:\n${request.question.text}`:request.question.text
   const goalWithFiles=[goal,request.question.context?'Attached context: '+request.question.context:''].filter(Boolean).join('\n\n')
   const continuationInstruction=[request.question.text,request.question.context??''].filter(Boolean).join('\n\n')
@@ -32,7 +32,7 @@ export function continuousWorkspaceTransport(deps:{
    const replies:WorkspaceRunEvent['replies']=replyTurns.map(turn=>({id:`continuous:${view.id}:turn:${turn.ordinal}`,text:turn.text??'',activity:[...activity,...workspaceActivity([],[{id:turn.role,status:turn.state}])],state:workspaceReplyState(turn.state),agent:turn.role,
     ...request.models[turn.role],origin:{kind:'continuous',id:view.id,nodeId:`turn:${turn.ordinal}`,fullContext:ended&&turn.ordinal===replyTurns.at(-1)?.ordinal}}))
    changed({activity,text:ended&&!replies.length?'The conversation ended before a reply was produced.':'',state:ended?(view.state==='failed'||view.state==='needs_recovery'||!replies.length?'failed':view.state==='stopped'?'stopped':'completed'):'running',replies,
-    ...(view.state==='failed'||view.state==='needs_recovery'?{error:'This conversation stopped before its limit. Its completed replies are saved.'}:{})})
+    ...(view.state==='failed'||view.state==='needs_recovery'?{error:'This conversation stopped: '+(view.reason??view.turns.at(-1)?.errorCode??'unknown failure')+'. Its completed replies are saved.'}:{})})
    if(ended){deps.remember(null);return}
    if(poll)clearTimeout(poll)
    poll=setTimeout(()=>void recover().catch(()=>{}),deps.pollMs??1000)

@@ -18,6 +18,18 @@ function chat(id:string,project='project'):WorkspaceChat{
   {id:id+'-a',parentId:id+'-q',role:'assistant',agent:'a',text:'Answer '+id,state:'completed',origin:{kind:'independent',id:'native-job',nodeId:'native-answer'}}]
  chat.selectedId=id+'-a';return chat
 }
+it('persists an authorised continuation with its saved failure and discards it when its source is removed',()=>{
+ const value=chat('waiting');value.messages[1].state='failed';value.messages[1].failure='usage'
+ value.continuation={id:'wait',anchorId:'waiting-a',policy:'retry',status:'waiting',nextAt:1800000,scopeHash:'a'.repeat(64),attempts:0,remainingTurns:20,folderRequired:false}
+ archive.save('owner',value,0)
+ const loaded=archive.load('owner','waiting')!
+ expect(loaded.chat.continuation).toEqual(value.continuation);expect(loaded.chat.messages[1].failure).toBe('usage')
+ expect(archive.load('stranger','waiting')).toBeNull()
+ const {continuation,...without}=loaded.chat
+ expect(()=>archive.save('owner',{...without,continuation:{...continuation!,nextAt:Infinity}},loaded.revision)).toThrow('Invalid saved continuation')
+ archive.save('owner',{...loaded.chat,messages:[loaded.chat.messages[0]],selectedId:'waiting-q'},loaded.revision)
+ expect(archive.load('owner','waiting')!.chat.continuation).toBeUndefined()
+})
 it('round-trips pictures on messages and pending attachments and copies them into a new chat without altering the source',()=>{
  const value=chat('source');value.messages[0].images=[fixtureImage]
  value.attachments=[{id:fixtureImage.id,name:fixtureImage.name,text:'',image:fixtureImage}]
