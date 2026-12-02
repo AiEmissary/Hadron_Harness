@@ -77,6 +77,39 @@ it('propagates one absolute task deadline through both proposals and reviews wit
  }finally{service.stop('owner',f.input.sessionId);await result;f.cleanup()}
 })
 
+it('finishes review and synthesis after a long implementation using fresh stage deadlines',async()=>{
+ const f=fixture(),minute=60_000,started=Date.now()
+ let now=started
+ const clock=vi.spyOn(Date,'now').mockImplementation(()=>now)
+ const service=new ProposalSessionService({...f.deps,projectSession:(_owner,_input,stage)=>admitHadronToolSession({
+  ...(stage==='proposal_a'?{execution:'agent' as const,requireCompletionStatus:true}:{}),
+  instructions:'Fixture scoped tools',invoke:vi.fn(),
+ })})
+ const input={...f.input,projectGrantId:'fixture-grant',projectMode:'agent' as const}
+ const result=observe(service.start('owner',input))
+ try{
+  await count(f,2)
+  expect(f.packets[0].hadronToolSession.deadlineAt).toBe(started+60*minute)
+  expect(service.status('owner',input.sessionId)?.limits.deadlineMs).toBe(75*minute)
+  now=started+59*minute
+  f.pending[0]('Implementation done');f.pending[1]('Initial assessment')
+  await count(f,4)
+  expect(f.packets.slice(2,4).map(request=>request.hadronToolSession.deadlineAt)).toEqual([now+10*minute,now+10*minute])
+  now+=9*minute
+  f.pending[2]('Review A');f.pending[3]('Review B')
+  await count(f,5)
+  now+=4*minute
+  f.pending[4]('Combined answer')
+  expect((await result).error).toBeNull()
+  expect(new ProposalSessionService(f.deps).status('owner',input.sessionId)).toMatchObject({status:'completed',collaboration:{phase:'finished'}})
+ }finally{
+  service.stop('owner',input.sessionId)
+  await result
+  clock.mockRestore()
+  f.cleanup()
+ }
+})
+
 it('executes independent proposals, both canonical cross-reviews and one final using A, with durable logs and no replay', async () => {
   const f = fixture(false,true), result = observe(f.service.start('owner', f.input))
   try {
@@ -166,7 +199,7 @@ it('expires during cross-review, drains the pair and retains the initial proposa
   try {
     await count(f, 2); f.pending[0]('A'); f.pending[1]('B'); await count(f, 4)
     expect((await result).error).toBeTruthy()
-    expect(service.status('owner', 'full')).toMatchObject({ status: 'failed', error: 'Collaboration deadline exceeded', artifacts: [expect.anything(), expect.anything()] })
+    expect(service.status('owner', 'full')).toMatchObject({ status: 'failed', error: 'Work together reached Hadron’s time limit during review. Available work is saved.', artifacts: [expect.anything(), expect.anything()] })
     expect(f.generate).toHaveBeenCalledTimes(4)
     expect(f.sessions.workflowRuns('full', 'owner').filter(row => row.run_id).every(row => f.runs.getRunById(row.run_id!)!.status === 'aborted')).toBe(true)
   } finally { service.stop('owner', 'full'); await result; f.cleanup() }

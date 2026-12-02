@@ -2,7 +2,7 @@ import {codexAllowance,type ProviderAllowance} from '../hadronTools/providerAllo
 import { spawn,type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
-import { isHadronToolSession, runHadronToolConversation } from '../hadronTools/types.js'
+import { hadronToolTimeoutMs, isHadronToolSession, runHadronToolConversation } from '../hadronTools/types.js'
 import { startCodexRequestGuard, type CodexGuardFailure } from './hadronCodexRequestGuard.js'
 import { captureOwnedProcess, type OwnedProcessCapture, type OwnedProcessCaptureOptions } from './hadronOwnedProcess.js'
 import {executionStartup} from '../hadronTools/executionStartup.js'
@@ -342,8 +342,9 @@ export class HadronCodexRuntime {
     if (!input.hadronToolSession) return this.generateText(input, emit)
     if (!isHadronToolSession(input.hadronToolSession) || input.requestPolicy !== 'single_attempt' || input.tools?.length ||
       !this.allowedModels.has(input.modelName) || this.toolJobs.size >= 2 || this.login || this.disconnecting || this.probe) throw new Error('Hadron tool capability was not admitted')
+    const timeout = AbortSignal.timeout(hadronToolTimeoutMs(input.hadronToolSession,HADRON_CODEX_JOB_TIMEOUT_MS))
     const controller = new AbortController(); this.toolJobs.add(controller)
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(HADRON_CODEX_JOB_TIMEOUT_MS), ...(input.signal ? [input.signal] : [])])
+    const signal = AbortSignal.any([controller.signal, timeout, ...(input.signal ? [input.signal] : [])])
     let finish!: () => void
     const done = new Promise<void>(resolve => { finish = resolve }); this.jobCompletions.add(done)
     try {

@@ -16,6 +16,12 @@ import {withHadronToolDeadline,withHadronAssessment} from '../../../hadronTools/
 import {hadronTimeFailure} from './timeFailure.js'
 import {hadronAgentOutcomeFailure,hadronOutcomeNeedsUser,HADRON_READ_ONLY_UNFINISHED,HADRON_LEGACY_AGENT_INCOMPLETE} from '../../../../../../shared/hadronWorkOutcome.js'
 
+const MAX_SHARED_DEADLINE_MS = 600_000
+const IMPLEMENTATION_WINDOW_MS = 60 * 60_000
+const REVIEW_WINDOW_MS = 10 * 60_000
+const SYNTHESIS_WINDOW_MS = 5 * 60_000
+const AGENT_COLLABORATION_DEADLINE_MS = IMPLEMENTATION_WINDOW_MS + REVIEW_WINDOW_MS + SYNTHESIS_WINDOW_MS
+
 export interface ProposalSessionDeps {
   sessions: CollaborationRepo
   agents: SubagentRunService
@@ -24,7 +30,7 @@ export interface ProposalSessionDeps {
   runs: SubagentRunRepo
   /** Explicit server-controlled snapshot. No default model/provider substitution. */
   allowedModels: ReadonlySet<string>; admitModel?(provider:HadronProvider,model:string):boolean
-  /** Server policy: whole-session deadline, including preparation. Default two minutes. */
+  /** Optional server override for one deadline shared by all phases. */
   deadlineMs?: number
   /** Existing authenticated owner/workspace access check; must throw on denial. */
   authorizeConversation(ownerId: string, conversationId: string): void
@@ -128,8 +134,9 @@ export class ProposalSessionService {
     const row = this.deps.sessions.get(sessionId, ownerId)
     if (!row) return null
     const config = JSON.parse(row.config_json)
+    const maxDeadline = config.projectMode === 'agent' ? AGENT_COLLABORATION_DEADLINE_MS : MAX_SHARED_DEADLINE_MS
     if (!Number.isSafeInteger(config.limits?.deadlineMs) || config.limits.deadlineMs < 1 ||
-      config.limits.deadlineMs > 600_000 || config.limits.maxRequestsPerParticipant !== 1) {
+      config.limits.deadlineMs > maxDeadline || config.limits.maxRequestsPerParticipant !== 1) {
       throw new Error('Stored proposal limits require explicit recovery')
     }
     const input = readProposalConfig(config)
@@ -160,6 +167,9 @@ export class ProposalSessionService {
     const participantFailure=!failedSelection?undefined:readOnlyRun
       ?`${who} answered, but reported that the request needs file edits or tests this read-only Work together run cannot do, so Hadron stopped the run. This is a permissions mismatch, not a provider error, and nothing is needed from you to fix it. To have the changes made, start the request again with coding (Agent) mode on.${peerNote} Your question and each agent's saved reply are kept; no combined answer was produced.`
       :`${who} ${needsUser?'is waiting for you.':workIncomplete?'did not finish its part of the shared task.':claudeSignIn?'needs you to reconnect Claude because its sign-in expired or could not be refreshed. Open the chat setup pop-up and reconnect Claude.':`could not complete its ${failedPhase}.`}${failureReason?' '+(workIncomplete?'':'Reason: ')+failureReason:''}${peerNote} Your question is saved; no combined answer was produced.`
+    const deadlineFailure = workflow?.error === 'Collaboration deadline exceeded'
+      ? `Work together reached Hadron’s time limit during ${workflow.phase === 'reviews' ? 'review' : workflow.phase === 'synthesis' ? 'the combined answer' : input.projectMode === 'agent' ? 'implementation' : 'the initial replies'}. Available work is saved.`
+      : row.error === 'Proposal deadline exceeded' ? 'Work together reached Hadron’s task time limit. Available work is saved.' : undefined
     return { schemaVersion: 1, sessionId, conversationId: row.conversation_id,
       ...(input.parentSessionId ? { parentSessionId: input.parentSessionId } : {}),
       phase: 'independent_proposals', status: workflow?.status ?? row.status, revision: row.revision + (workflow?.revision ?? 0),
@@ -171,7 +181,7 @@ export class ProposalSessionService {
           runId: participant.run_id, streamId: participant.stream_id }
       }),
       artifacts: (JSON.parse(row.checkpoints_json ?? '[]') as ProposalCheckpoint[]).map(checkpoint =>
-        ({ ...checkpoint, kind: 'proposal', verified: false })), error: researchFailure?`Agent ${researchFailure.participant_id.toUpperCase()} reached Hadron’s research limit before returning a final answer. The collaboration stopped before review. Saved folder activity and job logs remain available; this is not a sign-in or folder-permission error.`:participantFailure??(row.error==='Proposal deadline exceeded'?'Work together reached Hadron’s task time limit. Available work is saved; no complete combined answer was produced.':workflow?.error ?? row.error),
+        ({ ...checkpoint, kind: 'proposal', verified: false })), error: researchFailure?`Agent ${researchFailure.participant_id.toUpperCase()} reached Hadron’s research limit before returning a final answer. The collaboration stopped before review. Saved folder activity and job logs remain available; this is not a sign-in or folder-permission error.`:participantFailure??deadlineFailure??workflow?.error??row.error,
       ...(workflow ? { collaboration: { phase: workflow.phase === 'reviews' && this.deps.sessions.workflowRuns(sessionId, ownerId).some(stage => stage.stage_id === 'verification' && stage.run_id) ? 'verification' as const : workflow.phase, maxRequests: input.workflow === 'review_verify_and_synthesis' ? 13 as const : 5 as const,
         researchLimited:[...participants.map(item=>item.run_id),...this.deps.sessions.workflowRuns(sessionId,ownerId).map(item=>item.run_id)].some(id=>id&&this.deps.runs.getRunById(id)?.final_response?.startsWith('### Partial research — limit reached')),
         ...(input.projectGrantId?{folderAccess:true,folderActivity:(this.deps.projectActivity?.(ownerId,input)??[]).slice(-200)}:{}),
@@ -210,8 +220,11 @@ export class ProposalSessionService {
   start(ownerId: string, raw: unknown): Promise<ProposalCheckpoint[]> {
     if (!ownerId.trim() || ownerId.length > 128) throw new Error('Invalid owner')
     const input = parseProposalSession(raw)
-    const deadlineMs = this.deps.deadlineMs ?? (input.projectGrantId||input.workflow === 'review_verify_and_synthesis' ? 600_000 : input.workflow ? 360_000 : 120_000)
-    if (!Number.isSafeInteger(deadlineMs) || deadlineMs < 1 || deadlineMs > 600_000) {
+    const separateWindows = input.projectMode === 'agent' && this.deps.deadlineMs === undefined
+    const maxDeadline = separateWindows ? AGENT_COLLABORATION_DEADLINE_MS : MAX_SHARED_DEADLINE_MS
+    const deadlineMs = this.deps.deadlineMs ?? (separateWindows ? AGENT_COLLABORATION_DEADLINE_MS
+      : input.projectGrantId || input.workflow === 'review_verify_and_synthesis' ? MAX_SHARED_DEADLINE_MS : input.workflow ? 360_000 : 120_000)
+    if (!Number.isSafeInteger(deadlineMs) || deadlineMs < 1 || deadlineMs > maxDeadline) {
       throw new Error('Invalid proposal deadline')
     }
     this.authorize(ownerId, input)
@@ -247,7 +260,8 @@ export class ProposalSessionService {
       throw new Error('Session already claimed or interrupted; explicit recovery required')
     }
     if (input.workflow) this.deps.sessions.createWorkflow(input.sessionId, ownerId, input.participants, input.workflow === 'review_verify_and_synthesis')
-    const deadlineAt = Date.now() + deadlineMs
+    let deadlineAt: number
+    let timer: ReturnType<typeof setTimeout> | undefined
     let timedOut = false
     const checkDeadline = () => {
       if (Date.now() >= deadlineAt) {
@@ -255,8 +269,14 @@ export class ProposalSessionService {
         throw new Error('Proposal deadline exceeded')
       }
     }
+    const beginWindow = (duration: number) => {
+      clearTimeout(timer)
+      deadlineAt = Date.now() + duration
+      timer = setTimeout(() => { timedOut = true; spike.stop(); review?.stop() }, duration)
+    }
     const review = input.workflow ? new CollaborationReview(this.deps, ownerId, executionInput,
-      () => this.checkpoint(ownerId, input.sessionId), checkDeadline,deadlineAt) : undefined
+      () => this.checkpoint(ownerId, input.sessionId), checkDeadline, () => deadlineAt,
+      separateWindows ? () => beginWindow(SYNTHESIS_WINDOW_MS) : undefined) : undefined
     const spike = new ProposalSpike({ agents: this.deps.agents, providerUserId: ownerId,
       implementerId:input.projectMode==='agent'?'a':undefined,
       toolSession:(participantId:string)=>{
@@ -281,10 +301,16 @@ export class ProposalSessionService {
           () => publishProposalCheckpoints(this.deps, snapshot, proposals)) as ProposalCheckpoint[]
       },
     }, executionInput)
-    const timer = setTimeout(() => { timedOut = true; spike.stop(); review?.stop() }, deadlineMs)
+    beginWindow(separateWindows ? IMPLEMENTATION_WINDOW_MS : deadlineMs)
     const journalTimer = this.deps.journal ? setInterval(() => this.refreshJournals(ownerId, input.sessionId), 5000) : undefined
     const promise = spike.start().then(async checkpoints => {
-      if (review) await review.run()
+      if (review) {
+        if (separateWindows) {
+          checkDeadline()
+          beginWindow(REVIEW_WINDOW_MS)
+        }
+        await review.run()
+      }
       return checkpoints
     }).finally(async () => {
       clearTimeout(timer)

@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest'
 import path from 'node:path'
 import { codexBrowserSignInUrl, parseCodexBrowserPrompt } from '../auth/hadronCodexSignIn.js'
 import { HADRON_CODEX_JOB_TIMEOUT_MS, CODEX_FAILURE_REASONS, CODEX_DEVICE_URL, CODEX_CONNECTION_ARGS, HADRON_CODEX_VERSION, HadronCodexRuntime, hadronCodexEnvironment, parseCodexDevicePrompt } from '../auth/hadronCodexRuntime.js'
+import {admitHadronToolSession} from '../hadronTools/types.js'
 const prompt = `Open ${CODEX_DEVICE_URL}\n2. Enter this one-time code (expires in 15 minutes)\n   TEST-CODE\n`
 const oauthUrl = 'https://auth.openai.com/oauth/authorize?' + new URLSearchParams({ response_type: 'code', client_id: 'fixture-client',
   redirect_uri: 'http://localhost:1455/auth/callback', state: 'synthetic-state', code_challenge: 'a'.repeat(43), code_challenge_method: 'S256' })
@@ -23,6 +24,23 @@ function fixture() {
   const runtime = new HadronCodexRuntime({ runtimeDirectory: profile, profileDirectory: profile, openBrowser: browser, run })
   return { runtime, run, browser, finish: () => finish({ code: 0, text: '' }) }
 }
+it('uses the collaboration deadline for the ChatGPT tool loop',async()=>{
+ const {runtime}=fixture(),duration=60*60_000
+ runtime.allowedModels.add('fixture-model')
+ const timeout=vi.spyOn(AbortSignal,'timeout').mockImplementation(()=>new AbortController().signal)
+ const session=admitHadronToolSession({execution:'agent',instructions:'Use fixture tool',deadlineAt:Date.now()+duration,invoke:vi.fn(async()=>({success:true}))})
+ const generate=vi.spyOn(runtime as any,'generateText')
+  .mockResolvedValueOnce({content:'{"tool":"read_file","arguments":{"path":"fixture.txt"}}'})
+  .mockResolvedValueOnce({content:'{"answer":"Finished."}'})
+ try{
+  await expect(runtime.generate({modelName:'fixture-model',requestPolicy:'single_attempt',history:[],userContent:'Read',hadronToolSession:session})).resolves.toMatchObject({content:'Finished.'})
+  expect(timeout).toHaveBeenCalledTimes(1)
+  expect(timeout.mock.calls[0][0]).toBeGreaterThan(HADRON_CODEX_JOB_TIMEOUT_MS)
+  expect(timeout.mock.calls[0][0]).toBeLessThanOrEqual(duration)
+  expect(generate).toHaveBeenCalledTimes(2)
+  expect(session.invoke).toHaveBeenCalledTimes(1)
+ }finally{await runtime.shutdown();timeout.mockRestore()}
+})
 it('uses a separate home and drops inherited API keys, profiles and Node injection', () => {
   const env = hadronCodexEnvironment(profile, { PATH: 'fixture-path', OPENAI_API_KEY: 'private', CODEX_HOME: 'other', NODE_OPTIONS: 'injected', HTTP_PROXY: 'proxy' })
   expect(env.CODEX_HOME).toBe(path.join(profile, 'codex-runtime'))

@@ -13,7 +13,8 @@ export class CollaborationReview {
   private readonly children: Array<{ handle: string; runId: string }> = []
   constructor(private readonly deps: ProposalSessionDeps, private readonly owner: string,
     private readonly input: ProposalSessionInput, private readonly checkpoint: () => void,
-    private readonly checkDeadline: () => void,private readonly deadlineAt?:number) {}
+    private readonly checkDeadline: () => void, private readonly deadlineAt: () => number,
+    private readonly beginSynthesis?: () => void) {}
 
   stop(): void {
     this.controller.abort()
@@ -45,7 +46,7 @@ export class CollaborationReview {
     }
     if(!toolSession&&role==='review')toolSession=this.deps.researchSession?.(this.owner,this.input,stage,()=>this.check())
     if(toolSession&&role!=='synthesis')toolSession=withHadronAssessment(toolSession)
-    if(toolSession&&this.deadlineAt!==undefined)toolSession=withHadronToolDeadline(toolSession,this.deadlineAt)
+    if (toolSession) toolSession = withHadronToolDeadline(toolSession, this.deadlineAt())
     const child = await this.deps.agents.spawnDetached({
       conversationId: this.input.conversationId, parentMessageId: this.input.anchorMessageId,
       lineageId: null, rootPath: null, fullAccess: false,
@@ -100,6 +101,7 @@ export class CollaborationReview {
         ? await this.attempt('verification', 'verification', { schemaVersion: 1, kind: 'verification_packet',
           task: this.input.task, context: this.input.context, proposals: packets[0].proposals, reviews }) : undefined
       this.check()
+      this.beginSynthesis?.()
       this.deps.sessions.updateWorkflow(this.input.sessionId, this.owner, 'running', 'synthesis')
       this.checkpoint()
       await this.attempt('final', 'synthesis', { schemaVersion: 1, kind: 'combined_answer_packet',

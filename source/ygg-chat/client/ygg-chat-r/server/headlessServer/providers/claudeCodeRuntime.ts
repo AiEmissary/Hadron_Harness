@@ -1,6 +1,6 @@
 import {parseHadronImages,claudeImageInput} from '../../../../../shared/hadronImages.js'
 import {claudeAllowance,claudeUsageLimit,type ProviderAllowance} from '../../hadronTools/providerAllowance.js'
-import {isHadronToolSession,runHadronToolConversation} from '../../hadronTools/types.js'
+import {hadronToolTimeoutMs,isHadronToolSession,runHadronToolConversation} from '../../hadronTools/types.js'
 /** Lets the tool loop save its time-limit report at the deadline before Claude itself is stopped. */
 export const CLAUDE_TOOL_DEADLINE_GRACE_MS=15000
 /** Tool-job context when the caller supplies none. The generic 32K default made Hadron condense away all but the last two results, so Claude re-read files in a loop. Below Claude's 200K window to limit per-step usage. */
@@ -259,10 +259,8 @@ export class ClaudeCodeRuntime {
     if(!input.hadronToolSession)return this.generateText(input,emit)
     if(!isHadronToolSession(input.hadronToolSession)||input.requestPolicy!=='single_attempt'||input.tools?.length||!this.allowedModels.has(input.modelName)||this.closing||this.login||this.toolJobs.size>=2)throw Error('Claude tool capability was not admitted')
     const controller=new AbortController(),epoch=this.epoch
-    const deadline=input.hadronToolSession.deadlineAt
-    if(deadline!==undefined&&(!Number.isSafeInteger(deadline)||deadline<=0))throw Error('Invalid Claude tool deadline')
     // The tool loop returns its time-limit report at the deadline; a short grace keeps that report from being aborted mid-save.
-    const remaining=deadline===undefined?300000:Math.max(1,Math.min(600000,deadline-Date.now()+(this.options.toolDeadlineGraceMs??CLAUDE_TOOL_DEADLINE_GRACE_MS)))
+    const remaining=hadronToolTimeoutMs(input.hadronToolSession,300000,this.options.toolDeadlineGraceMs??CLAUDE_TOOL_DEADLINE_GRACE_MS)
     const timeoutSignal=AbortSignal.timeout(remaining)
     const signal=AbortSignal.any([controller.signal,timeoutSignal,...(input.signal?[input.signal]:[])])
     let finish!:()=>void;const done=new Promise<void>(resolve=>{finish=resolve});this.toolJobs.set(done,controller)

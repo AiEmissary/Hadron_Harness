@@ -17,15 +17,16 @@ it('uses print streaming input to send JPEG bytes through the existing Claude ac
 import {readFileSync,existsSync} from 'node:fs'
 import {claudeWebSearchResult} from '../../../hadronTools/providerWebSearch.js'
 import { ClaudeCodeRuntime, CLAUDE_TOOL_HEARTBEAT_MS, CLAUDE_TOOL_DEADLINE_GRACE_MS, CLAUDE_TOOL_CONTEXT_TOKENS, CLAUDE_TOOL_REQUEST_BYTES, claudeConversationText, claudeNativePackage, claudeRuntimeEnvironment,claudeTextResult,claudeStructuredResult,claudeNeedsSignIn,CLAUDE_SIGN_IN_REQUIRED,claudeFailureDetails,claudeFailureCategory,claudeHostProtocolSchema,claudeFormatterContract } from '../claudeCodeRuntime.js'
-it('uses the coordinator deadline for tool work rather than cutting a ten-minute task off at five minutes',async()=>{
+it.each([10,60])('honors a %s-minute coordinator deadline for Claude tool work',async(minutes)=>{
  let now=1700000000000,step=0;const clock=vi.spyOn(Date,'now').mockImplementation(()=>now),durations:number[]=[]
  const timeout=vi.spyOn(AbortSignal,'timeout').mockImplementation(ms=>{durations.push(ms);return new AbortController().signal})
  const runtime=new ClaudeCodeRuntime({runtimeDirectory:os.tmpdir(),profileDirectory:path.join(os.tmpdir(),'hadron-deadline-fixture'),platform:'win32',nativeHostDirectory:os.tmpdir()});runtime.allowedModels.add('haiku')
- const session=admitHadronToolSession({instructions:'Read and report',execution:'agent',maxRequests:100,deadlineAt:now+600000,invoke:vi.fn(async()=>({evidence:'Recorded fact'}))})
- vi.spyOn(runtime as any,'generateText').mockImplementation(async()=>{if(step++===0){now+=300001;return {content:JSON.stringify({tool:'read_file',arguments:{path:'fixture.txt'}})}}return {content:JSON.stringify({answer:'Finished after the former five-minute cutoff.'})}})
+ const duration=minutes*60_000
+ const session=admitHadronToolSession({instructions:'Read and report',execution:'agent',maxRequests:100,deadlineAt:now+duration,invoke:vi.fn(async()=>({evidence:'Recorded fact'}))})
+ vi.spyOn(runtime as any,'generateText').mockImplementation(async()=>{if(step++===0){now+=duration/2+1000;return {content:JSON.stringify({tool:'read_file',arguments:{path:'fixture.txt'}})}}return {content:JSON.stringify({answer:'Finished.'})}})
  try{
   expect(await runtime.generate({modelName:'haiku',requestPolicy:'single_attempt',history:[],userContent:'Read',hadronToolSession:session})).toMatchObject({content:expect.stringContaining('Finished')})
-  expect(durations).toEqual([600000]);expect(session.invoke).toHaveBeenCalledTimes(1)
+  expect(durations).toEqual([duration+CLAUDE_TOOL_DEADLINE_GRACE_MS]);expect(session.invoke).toHaveBeenCalledTimes(1)
  }finally{await runtime.shutdown();timeout.mockRestore();clock.mockRestore()}
 })
 it('gives the tool loop a default grace past its deadline before stopping Claude',()=>expect(CLAUDE_TOOL_DEADLINE_GRACE_MS).toBe(15000))

@@ -40,6 +40,14 @@ export function withHadronToolDeadline(session:HadronToolSession,deadlineAt:numb
  return admitHadronToolSession({...session,deadlineAt:Math.min(session.deadlineAt??deadlineAt,deadlineAt)})
 }
 
+/** Use the coordinator's admitted deadline when a provider runs the whole host tool loop. */
+export function hadronToolTimeoutMs(session:HadronToolSession,fallbackMs:number,graceMs=0):number{
+ const deadline=session.deadlineAt
+ if(deadline===undefined)return fallbackMs
+ if(!Number.isSafeInteger(deadline)||deadline<=0)throw Error('Invalid host tool deadline')
+ return Math.max(1,Math.min(2_147_483_647,deadline-Date.now()+graceMs))
+}
+
 /** Keep evidence of large operations without echoing their entire source payload. */
 export function compactHostRequest(value:unknown):unknown{
  const visit=(item:unknown,depth:number):unknown=>{
