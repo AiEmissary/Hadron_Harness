@@ -11,7 +11,6 @@ import './unifiedWorkspace.css'
 import {workspaceVisuals,workspaceVisualText} from '../../features/collaboration/workspaceVisuals'
 import {WorkspaceVisualPreview} from './WorkspaceVisualPreview'
 import {ANIMATION_CHECK_PREFIX} from '../../../../../shared/hadronAnimation'
-import {isWindowsDriveRoot} from '../../../../../shared/collaboration'
 
 export type MessageAction='copy'|'edit'|'branch'|'delete'|'copy-to'|'move-to'|'copy-new'|'move-new'|'note'|'info'
 export type MessageExcerpts=Record<string,{start:number;end:number;text:string}>
@@ -100,9 +99,13 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
  },[treeZoom,chat.id,chat.messages.length===0])
  const drag=useRef<{x:number;y:number;endX:number;endY:number}|null>(null)
  const path=workspaceTranscriptPath(chat,branchLeaves.current.get(chat.id)),busy=chat.jobState!=='idle'
+ const latestMessage=path.at(-1)
+ const failure=error??(latestMessage?.state==='failed'?latestMessage.text.split('\n\n',1)[0]:undefined)
+ const waitingForUser=failure?.includes(HADRON_NEEDS_USER_PREFIX)
+ const offerFolderAccess=!busy&&waitingForUser&&/\b(?:folder|directory|path|workspace)\b/i.test(failure??'')
  useEffect(()=>{const leaf=path.at(-1);if(leaf)branchLeaves.current.set(chat.id,leaf.id);if(branchLeaves.current.size>200)branchLeaves.current.delete(branchLeaves.current.keys().next().value!)},[chat.id,path.at(-1)?.id])
  useEffect(()=>{setContext(null);setMore(null);setAttachments(false);follow.current=chat.followLatest;setAway(!chat.followLatest);if(transcript.current)transcript.current.scrollTop=chat.scrollTop},[chat.id])
- const latest=path.at(-1)?.text
+ const latest=latestMessage?.text
  useEffect(()=>{if(follow.current&&transcript.current)transcript.current.scrollTop=transcript.current.scrollHeight},[latest,path.length])
  useEffect(()=>{
   if(!browseTarget||browseTarget.chatId!==chat.id||browseTarget.id!==chat.selectedId||!transcript.current)return
@@ -212,7 +215,7 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
       {!message.activity?.length?<p>Waiting for the provider to report progress.</p>:<ul>{message.activity.map((item,index)=><li key={index}>{item.time&&Number.isFinite(Date.parse(item.time))&&<time dateTime={item.time}>{new Date(item.time).toLocaleTimeString()} · </time>}{item.label}{!item.label.endsWith(item.state)?` · ${item.state}`:''}</li>)}</ul>}
      </details>}
      {message.state==='running'&&<span role='status' className='hadron-v2-working'>{chat.jobState==='unknown'?'Checking saved task…':'Working…'}</span>}
-     {(message.state==='failed'||message.role==='assistant'&&message.state==='completed'&&(isHadronIncompleteRecord(message.text)||workspaceVisuals(message.text).some(visual=>visual.error)))&&<strong role='status' className='hadron-v2-not-finished'>{message.state==='failed'&&message.id===path.at(-1)?.id&&props.error?.startsWith(HADRON_NEEDS_USER_PREFIX)?'Waiting for your answer':message.state==='failed'&&message.id===path.at(-1)?.id&&props.error?.startsWith('Partly done')?'Partly done':'Not finished'}</strong>}
+     {(message.state==='failed'||message.role==='assistant'&&message.state==='completed'&&(isHadronIncompleteRecord(message.text)||workspaceVisuals(message.text).some(visual=>visual.error)))&&<strong role='status' className='hadron-v2-not-finished'>{message.state==='failed'&&message.id===path.at(-1)?.id&&waitingForUser?'Waiting for your answer':message.state==='failed'&&message.id===path.at(-1)?.id&&error?.startsWith('Partly done')?'Partly done':'Not finished'}</strong>}
      {message.state==='stopped'&&<strong role='status' className='hadron-v2-not-finished'>Not finished · Stopped</strong>}
      {message.role==='assistant'&&message.state==='completed'&&message.id===path.at(-1)?.id&&!isHadronIncompleteRecord(message.text)&&!workspaceVisuals(message.text).some(visual=>visual.error)&&<strong role='status' className='hadron-v2-done'>✓ Done</strong>}
      </>}
@@ -221,8 +224,9 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
    {(away||path.length>0&&chat.selectedId!==path.at(-1)?.id)&&<button className='hadron-v2-latest' aria-label='Go to latest message' onClick={()=>{props.onLatest(path.at(-1)?.id);follow.current=true;setAway(false);onScroll(transcript.current?.scrollHeight??0,true);transcript.current?.scrollTo({top:transcript.current.scrollHeight,behavior:'smooth'})}}><ArrowDown size={18}/></button>}
    <div className='hadron-v2-composer' data-workspace-composer='true'>
     {error&&<p role='alert' className='hadron-v2-inline-error'>{error}</p>}
+    {offerFolderAccess&&<button className='hadron-v2-visual-link' onClick={()=>onFolder('add')}>Add folder access</button>}
     {chat.continuation&&<p role='status' className='hadron-v2-hint'>{chat.continuation.status==='attention'?'Continuation needs attention · '+chat.continuation.message:chat.continuation.status==='dispatching'?'Continuing the saved task…':`Waiting to continue · next attempt ${new Date(chat.continuation.nextAt).toLocaleString()}. Manage in the three-dot pop-up.`}</p>}
-    {chat.folder&&(chat.folder.paths??[chat.folder.label]).map(folder=><p key={folder} className='hadron-v2-folder' title={folder}>{folder}{isWindowsDriveRoot(folder)?' · Read-only drive':''}</p>)}
+    {chat.folder&&(chat.folder.paths??[chat.folder.label]).map(folder=><p key={folder} className='hadron-v2-folder' title={folder}>{folder}</p>)}
     {!chat.folder&&chat.permission==='agent'&&<p className='hadron-v2-hint'>No folder attached · questions use Chat permissions. Attach a folder when you want file or coding work.</p>}
     <textarea ref={input} aria-label='Message' placeholder='Type your message…' value={chat.draft} onChange={event=>onDraft(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();if(canSend)onSend()}}}/>
     <div className='hadron-v2-toolbar'>

@@ -4,7 +4,7 @@ export const PROJECT_READ_TOOL_CATALOG=`Use {"tool":"project_list","arguments":{
 import path from 'node:path'
 import {createHash,randomUUID} from 'node:crypto'
 import {admitHadronToolSession, type HadronToolSession} from './types.js'
-import {deniedProjectName as denied, selectedProjectRoot, projectPath} from './projectPaths.js'
+import {deniedProjectName as denied, insideProject, selectedProjectRoot, projectPath} from './projectPaths.js'
 import {folderDocumentKind,folderDocumentText,type FolderDocumentKind} from './folderDocuments.js'
 import {isWindowsDriveRoot} from '../../../../shared/collaboration.js'
 
@@ -99,7 +99,12 @@ For this job only, the host grants bounded READ-ONLY access to the folder explic
 These are text-mediated host tools. ${PROJECT_READ_TOOL_CATALOG} Return {"answer":"final Markdown"} when the assigned read-only request is fulfilled. Do not request native CLI tools. No writes, shell, web, downloads, custom-tool execution or delegation are granted. Do not claim edits or project tests ran.`,async invoke(name,value,signal){
       signal.throwIfAborted();check();if(++calls>32)throw Error('Project operation limit reached')
       if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Expected project arguments')
-      const args=value as Record<string,unknown>
+      const args={...value} as Record<string,unknown>
+      if(process.platform==='win32'&&typeof args.path==='string'&&/^[a-z]:[\\/]/i.test(args.path)){
+        const root=selected!.root
+        if(!insideProject(root,args.path))throw Error('This path is outside the selected folder or drive.')
+        args.path=path.relative(root,args.path).split(path.sep).join('/')
+      }
       if(name==='project_list'){
         if(Object.keys(args).some(key=>key!=='path'))throw Error('Unexpected directory arguments')
         const directory=target(args.path??'',true),before=fs.lstatSync(directory,{bigint:true}),entries:Array<{name:string;kind:string}>=[]
@@ -110,10 +115,8 @@ These are text-mediated host tools. ${PROJECT_READ_TOOL_CATALOG} Return {"answer
             signal.throwIfAborted()
             if(++scanned>400||entries.length>=200){truncated=true;break}
             if(denied(entry.name)||entry.isSymbolicLink())continue
-            if(drive){
-              const child=args.path?args.path+'/'+entry.name:entry.name
-              try{target(child)}catch{continue}
-            }
+            const child=args.path?args.path+'/'+entry.name:entry.name
+            try{target(child)}catch{continue}
             const item={name:entry.name,kind:entry.isDirectory()?'directory':entry.isFile()?'file':'other'}
             chars+=JSON.stringify(item).length
             if(chars>10000){truncated=true;break}
@@ -156,7 +159,7 @@ These are text-mediated host tools. ${PROJECT_READ_TOOL_CATALOG} Return {"answer
             if(!entry.isFile())continue
             if(mode==='path'){
               if(child.toLowerCase().includes(query)){
-                if(drive){try{target(child)}catch{continue}}
+                try{target(child)}catch{continue}
                 add({path:child})
               }
               continue
@@ -209,7 +212,6 @@ export function folderArguments(value:unknown,count:number):{index:number;argume
   return {index,arguments:args}
 }
 export function selectedFoldersInstruction(roots:string[]):string{
-  const folders=roots.map((root,index)=>({folder:`folder${index+1}`,path:root,...(isWindowsDriveRoot(root)?{access:'read-only'}:{})}))
-  const driveNote=roots.some(isWindowsDriveRoot)?' Drive roots only support project_list, project_search and project_read. Select a specific working folder for edits and commands.':''
-  return 'Selected working folders: '+JSON.stringify(folders)+'. All tool arguments may include optional "folder":"folder2" to choose a selected folder; the default is folder1. Paths are relative to that folder. Absolute paths, parent traversal and unselected folders do not gain access. Commands run with that folder as their working directory. Search each relevant selected folder separately. Folder aliases apply only to this task.'+driveNote
+  const folders=roots.map((root,index)=>({folder:`folder${index+1}`,path:root}))
+  return 'Selected folders and drives: '+JSON.stringify(folders)+'. All tool arguments may include optional "folder":"folder2" to choose a selection; the default is folder1. Use relative paths or, for project_list, project_search and project_read, a Windows absolute path inside that selection. Parent traversal cannot expand access. Commands run with the selected folder or drive as their working directory. Search each relevant selection separately. Folder aliases apply only to this task.'
 }

@@ -115,13 +115,14 @@ it('reads, edits and runs a real check in a second explicitly selected folder an
  await expect(reviewer.invoke('edit_file',{folder:'folder2'},signal)).rejects.toThrow()
 })
 
-it.skipIf(process.platform!=='win32')('keeps a selected drive read-only and lets Agent tools use an explicitly attached Desktop folder',async()=>{
+it.skipIf(process.platform!=='win32')('uses the same Agent edit and command tools for selected drives and folders',async()=>{
  const drive=path.parse(root).root,desktop=path.join(root,'Desktop')
  fs.mkdirSync(desktop)
  fs.writeFileSync(path.join(desktop,'notes.txt'),'Desktop fixture')
  const relative=path.relative(drive,path.join(desktop,'notes.txt')).split(path.sep).join('/')
  const signal=new AbortController().signal,execute=vi.fn(async(call:any,context:any)=>{
   const args=JSON.parse(call.arguments)
+  if(call.name==='powershell')return runPowerShellCommand(args.command,{cwd:context.rootPath,signal:context.signal,timeoutMs:15000})
   return editFile(args.path,args.operation,{...args,cwd:context.rootPath,operationMode:context.operationMode})
  })
  const usable=(paths:string[])=>{
@@ -129,18 +130,13 @@ it.skipIf(process.platform!=='win32')('keeps a selected drive read-only and lets
   const grant=agents.grant('owner','workspace','a',read.id)
   return agents.session(config(grant.id,execute))
  }
- const browse=usable([drive])
- expect(browse.execution).toBeUndefined()
- await expect(browse.invoke('project_read',{path:relative},signal)).resolves.toMatchObject({text:'Desktop fixture'})
- await expect(browse.invoke('powershell',{command:'Get-Location'},signal)).rejects.toThrow()
-
  const mixed=usable([drive,desktop])
  expect(mixed.execution).toBe('agent')
  await expect(mixed.invoke('project_read',{folder:'folder1',path:relative},signal)).resolves.toMatchObject({text:'Desktop fixture'})
- await expect(mixed.invoke('edit_file',{path:relative},signal)).rejects.toThrow('read-only')
- await expect(mixed.invoke('powershell',{folder:'folder1',command:'Get-Location'},signal)).rejects.toThrow('read-only')
- expect(execute).not.toHaveBeenCalled()
- await expect(mixed.invoke('edit_file',{folder:'folder2',path:'notes.txt',operation:'replace',searchPattern:'Desktop fixture',replacement:'Edited Desktop fixture'},signal)).resolves.toMatchObject({success:true})
- expect(execute.mock.calls[0][1]).toMatchObject({rootPath:desktop,fullAccess:false})
+ const reading=await mixed.invoke('powershell',{folder:'folder1',command:`Get-Content -LiteralPath '${path.join(desktop,'notes.txt').replaceAll("'","''")}'`},signal)
+ expect(reading).toMatchObject({success:true,stdout:expect.stringContaining('Desktop fixture')})
+ await expect(mixed.invoke('edit_file',{folder:'folder1',path:relative,operation:'replace',searchPattern:'Desktop fixture',replacement:'Edited Desktop fixture'},signal)).resolves.toMatchObject({success:true})
+ expect(execute.mock.calls[1][1]).toMatchObject({rootPath:drive,fullAccess:false})
  expect(fs.readFileSync(path.join(desktop,'notes.txt'),'utf8')).toBe('Edited Desktop fixture')
+ await expect(mixed.invoke('project_read',{folder:'folder2',path:'notes.txt'},signal)).resolves.toMatchObject({text:'Edited Desktop fixture'})
 })

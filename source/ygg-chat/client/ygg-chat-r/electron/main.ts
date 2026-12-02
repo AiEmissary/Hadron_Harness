@@ -1620,8 +1620,8 @@ authHandle('project-draft:from-folder',(_event,workspace:string,slot:'a'|'b'|'sh
   const owner=projectDraftOwner(),service=desktopProjectDraftHost.get()
   service.validateWorkspace(owner,workspace)
   if(!service.availability().ready)throw Error('Other project work is still active or needs recovery')
-  const root=projectReadHost.selectionDirectory(owner,grantId,workspace,slot),home=app.getPath('home')
-  return service.select(owner,workspace,root,[app.getPath('appData'),app.getPath('userData'),app.getAppPath(),path.resolve(__dirname,'..'),process.resourcesPath,process.env.HADRON_TOOLS_LIBRARY!,path.join(home,'.codex'),path.join(home,'.claude'),path.join(home,'AppData','Local','Programs','graviton')].filter(Boolean))
+  const root=projectReadHost.selectionDirectory(owner,grantId,workspace,slot)
+  return service.select(owner,workspace,root,projectDraftProtectedRoots())
 })
 authHandle('project-draft:as-read',(_event,workspace:string,grantId:string,target:'a'|'b'|'shared'|'continuous')=>{
   if(!['a','b','shared','continuous'].includes(target))throw Error('Invalid conversation destination')
@@ -1635,9 +1635,7 @@ authHandle('project-draft:choose',async(_event,workspace:string)=>{
   const selected=await dialog.showOpenDialog(mainWindow!,{title:'Choose the project folder',properties:['openDirectory']})
   if(selected.canceled||!selected.filePaths[0])return null
   if(projectDraftOwner()!==owner)throw Error('Local account changed during project selection')
-  const home=app.getPath('home')
-  return service.select(owner,workspace,selected.filePaths[0],[app.getPath('appData'),app.getPath('userData'),app.getAppPath(),path.resolve(__dirname,'..'),process.resourcesPath,
-    process.env.HADRON_TOOLS_LIBRARY!,path.join(home,'.codex'),path.join(home,'.claude'),path.join(home,'AppData','Local','Programs','graviton')].filter(Boolean))
+  return service.select(owner,workspace,selected.filePaths[0],projectDraftProtectedRoots())
 })
 authHandle('project-draft:sources',async(_event,grantId:string)=>{
   const owner=projectDraftOwner(),service=desktopProjectDraftHost.get(),directory=service.selectionDirectory(owner,grantId)
@@ -1697,7 +1695,17 @@ authHandle('collaboration:setup', async () => {
 })
 
 const rememberedFolders=()=>new RememberedFolders(path.join(app.getPath('userData'),'remembered-project-folders.json'))
-const projectProtectedRoots=()=>[app.getPath('appData'),path.join(app.getPath('home'),'.codex'),path.join(app.getPath('home'),'.claude'),path.join(app.getPath('home'),'AppData','Local','Programs','graviton')]
+const projectProtectedRoots=()=>[
+ app.getPath('userData'),
+ path.join(app.getPath('appData'),'Hadron-Harness'),
+ path.join(app.getPath('appData'),'Hadron-Harness-Development'),
+ path.join(app.getPath('home'),'.codex'),
+ path.join(app.getPath('home'),'.claude'),
+]
+const projectDraftProtectedRoots=()=>[
+ ...projectProtectedRoots(),app.getAppPath(),path.resolve(__dirname,'..'),process.resourcesPath,
+ process.env.HADRON_TOOLS_LIBRARY!,path.join(app.getPath('home'),'AppData','Local','Programs','graviton'),
+].filter(Boolean)
 authHandle('collaboration:provider-allowance',async(_event,provider:unknown)=>{
  if(provider==='openaichatgpt')return getHadronCodexRuntime().usage()
  if(provider==='claudecode')return getClaudeRuntime()?.usage()??null

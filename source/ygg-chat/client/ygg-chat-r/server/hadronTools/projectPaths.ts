@@ -16,10 +16,10 @@ function assertNotProtected(target: string, root: string): void {
   for (const guarded of guardedRoots) if (!insideProject(foldPath(guarded), foldPath(root)) && insideProject(foldPath(guarded), folded)) throw Error('This path is inside a protected application or account folder.')
 }
 
-export function selectedProjectRoot(root: string, protectedRoots: string[] = [], allowWindowsDrive = false): string {
+export function selectedProjectRoot(root: string, protectedRoots: string[] = [], allowBroadSelection = false): string {
   if (!path.isAbsolute(root)) throw Error('Absolute selected project required')
   const canonical = fs.realpathSync(root), stat = fs.lstatSync(root)
-  const drive = allowWindowsDrive && process.platform==='win32' && isWindowsDriveRoot(canonical)
+  const drive = allowBroadSelection && process.platform==='win32' && isWindowsDriveRoot(canonical)
   const protectedPaths=protectedRoots.flatMap(item=>{
     const absolute=path.resolve(item)
     try{return [absolute,fs.realpathSync.native(absolute)]}
@@ -27,7 +27,7 @@ export function selectedProjectRoot(root: string, protectedRoots: string[] = [],
   })
   for (const item of protectedPaths) guardedRoots.add(item)
   if(!drive&&canonical===path.parse(canonical).root)throw Error('Choose individual working folders instead of a whole drive. You can attach several folders.')
-  if (stat.isSymbolicLink() || !stat.isDirectory() || canonical.split(path.sep).some(deniedProjectName) || protectedPaths.some(item=>insideProject(item,canonical)||(!drive&&insideProject(canonical,item)))) {
+  if (stat.isSymbolicLink() || !stat.isDirectory() || canonical.split(path.sep).some(deniedProjectName) || protectedPaths.some(item=>insideProject(item,canonical)||(!allowBroadSelection&&insideProject(canonical,item)))) {
     throw Error('Choose a project folder outside protected application and account folders')
   }
   return canonical
@@ -37,12 +37,6 @@ export function selectedProjectRoot(root: string, protectedRoots: string[] = [],
 export function projectPath(root: string, raw: unknown, options: { rootAllowed?: boolean; missingLeaf?: boolean; missingParents?:boolean } = {}): string {
   const resolved = resolveProjectPath(root, raw, options)
   assertNotProtected(resolved, root)
-  if(isWindowsDriveRoot(root)){
-    const canonical=fs.realpathSync.native(resolved)
-    if(!insideProject(root,canonical))throw Error('Project path escaped its drive')
-    if(path.relative(root,canonical).split(path.sep).some(deniedProjectName))throw Error('Project path is unavailable')
-    assertNotProtected(canonical,root)
-  }
   return resolved
 }
 function resolveProjectPath(root: string, raw: unknown, options: { rootAllowed?: boolean; missingLeaf?: boolean; missingParents?:boolean } = {}): string {
@@ -63,6 +57,9 @@ function resolveProjectPath(root: string, raw: unknown, options: { rootAllowed?:
       return target
     }
   }
-  if (!insideProject(root, fs.realpathSync(target))) throw Error('Project path escaped its folder')
+  const canonical=fs.realpathSync.native(target)
+  if(!insideProject(root,canonical))throw Error('Project path escaped its folder')
+  if(path.relative(root,canonical).split(path.sep).some(deniedProjectName))throw Error('Project path is unavailable')
+  assertNotProtected(canonical,root)
   return target
 }
