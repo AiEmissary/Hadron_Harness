@@ -11,6 +11,7 @@ import './unifiedWorkspace.css'
 import {workspaceVisuals,workspaceVisualText} from '../../features/collaboration/workspaceVisuals'
 import {WorkspaceVisualPreview} from './WorkspaceVisualPreview'
 import {ANIMATION_CHECK_PREFIX} from '../../../../../shared/hadronAnimation'
+import {isWindowsDriveRoot} from '../../../../../shared/collaboration'
 
 export type MessageAction='copy'|'edit'|'branch'|'delete'|'copy-to'|'move-to'|'copy-new'|'move-new'|'note'|'info'
 export type MessageExcerpts=Record<string,{start:number;end:number;text:string}>
@@ -221,7 +222,7 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
    <div className='hadron-v2-composer' data-workspace-composer='true'>
     {error&&<p role='alert' className='hadron-v2-inline-error'>{error}</p>}
     {chat.continuation&&<p role='status' className='hadron-v2-hint'>{chat.continuation.status==='attention'?'Continuation needs attention · '+chat.continuation.message:chat.continuation.status==='dispatching'?'Continuing the saved task…':`Waiting to continue · next attempt ${new Date(chat.continuation.nextAt).toLocaleString()}. Manage in the three-dot pop-up.`}</p>}
-    {chat.folder&&(chat.folder.paths??[chat.folder.label]).map(folder=><p key={folder} className='hadron-v2-folder' title={folder}>{folder}</p>)}
+    {chat.folder&&(chat.folder.paths??[chat.folder.label]).map(folder=><p key={folder} className='hadron-v2-folder' title={folder}>{folder}{isWindowsDriveRoot(folder)?' · Read-only drive':''}</p>)}
     {!chat.folder&&chat.permission==='agent'&&<p className='hadron-v2-hint'>No folder attached · questions use Chat permissions. Attach a folder when you want file or coding work.</p>}
     <textarea ref={input} aria-label='Message' placeholder='Type your message…' value={chat.draft} onChange={event=>onDraft(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();if(canSend)onSend()}}}/>
     <div className='hadron-v2-toolbar'>

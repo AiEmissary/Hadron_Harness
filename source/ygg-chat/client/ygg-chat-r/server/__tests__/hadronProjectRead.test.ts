@@ -145,9 +145,30 @@ it('routes several selected folders without granting their common parent; invali
  expect((await tools.invoke('project_read',{folder:'folder2',path:'README.md'},signal()) as any).text).toBe('Second folder')
  for(const folder of [second,'folder0','folder3',1])await expect(tools.invoke('project_list',{folder},signal())).rejects.toThrow('folder')
  await expect(tools.invoke('project_read',{folder:'folder2',path:'../outside.txt'},signal())).rejects.toThrow()
- expect(()=>host.grant('owner','workspace','shared',[project,path.parse(project).root])).toThrow('whole drive')
+ expect(()=>host.grant('owner','workspace','shared',[project,second],[second])).toThrow('protected')
  expect((await tools.invoke('project_read',{folder:'folder2',path:'README.md'},signal()) as any).text).toBe('Second folder')
  expect(()=>host.session('other',grant.id,'workspace','shared')).toThrow()
  host.grant('owner','workspace','shared',[project])
  await expect(tools.invoke('project_read',{folder:'folder2',path:'README.md'},signal())).rejects.toThrow('access')
+})
+
+it.skipIf(process.platform!=='win32')('browses an explicitly selected drive while excluding protected paths',async()=>{
+ const drive=path.parse(project).root,protectedRoot=path.join(root,'protected-app')
+ fs.mkdirSync(protectedRoot)
+ fs.writeFileSync(path.join(protectedRoot,'private.txt'),'drive search marker')
+ fs.writeFileSync(path.join(project,'notes.txt'),'drive search marker')
+ const relative=(absolute:string)=>path.relative(drive,absolute).split(path.sep).join('/')
+ const grant=host.grant('owner','workspace','a',drive,[protectedRoot])
+ const tools=host.session('owner',grant.id,'workspace','a')
+ expect(grant.paths).toEqual([drive])
+ expect(tools.instructions).toContain('read-only')
+ const list=await tools.invoke('project_list',{path:relative(root)},signal()) as any
+ expect(list.entries.map((item:any)=>item.name)).toEqual(['project'])
+ const read=await tools.invoke('project_read',{path:relative(path.join(project,'notes.txt'))},signal()) as any
+ expect(read.text).toBe('drive search marker')
+ await expect(tools.invoke('project_read',{path:relative(path.join(protectedRoot,'private.txt'))},signal())).rejects.toThrow('protected')
+ const search=await tools.invoke('project_search',{path:relative(root),query:'drive search marker'},signal()) as any
+ expect(search.matches).toHaveLength(1)
+ expect(search.matches[0].path).toBe(relative(path.join(project,'notes.txt')))
+ expect(()=>host.grant('owner','workspace','b',protectedRoot,[protectedRoot])).toThrow('protected')
 })

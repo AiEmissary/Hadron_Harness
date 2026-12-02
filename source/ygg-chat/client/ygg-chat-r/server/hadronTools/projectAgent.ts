@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto'
 import type {ToolExecutor} from '../headlessServer/services/toolLoopService.js'
 import {admitHadronToolSession,type HadronToolSession} from './types.js'
 import {PROJECT_READ_TOOL_CATALOG,folderArguments,selectedFoldersInstruction,projectReadHost,type ProjectReadHost} from './projectRead.js'
+import {isWindowsDriveRoot} from '../../../../shared/collaboration.js'
 
 type Slot='a'|'b'|'shared'
 interface AgentGrant {owner:string;workspace:string;slot:Slot;readGrantId:string;root:string;roots:string[]}
@@ -33,11 +34,12 @@ export class ProjectAgentHost {
     JSON.stringify(this.reads.selectionDirectories(input.owner,grant.readGrantId,input.workspace,input.slot))!==JSON.stringify(grant.roots))throw Error('Agent permission is unavailable. Select the folder and Agent mode again.')
    return grant
   }
-  check()
-  if(input.readOnly)return this.reads.session(input.owner,grant!.readGrantId,input.workspace,input.slot,()=>{check()},input.activity)
+  const {roots}=check()
+  const editableFolders=roots.flatMap((root,index)=>isWindowsDriveRoot(root)?[]:[`folder${index+1}`])
+  if(input.readOnly||!editableFolders.length)return this.reads.session(input.owner,grant!.readGrantId,input.workspace,input.slot,()=>{check()},input.activity)
   const definitions=input.definitions.filter(definition=>agentTools.has(definition.name)&&definition.inputSchema).map(definition=>{
    const schema=definition.inputSchema as Record<string,unknown>
-   return {...definition,inputSchema:{...schema,properties:{...(schema.properties as object??{}),folder:{type:'string',enum:grant!.roots.map((_,index)=>`folder${index+1}`),description:'Selected working folder; defaults to folder1'}}}}
+   return {...definition,inputSchema:{...schema,properties:{...(schema.properties as object??{}),folder:{type:'string',enum:editableFolders,description:'Choose a writable working folder. Defaults to folder1 only if writable.'}}}}
   })
   const names=new Set(definitions.map(definition=>definition.name))
   if(!names.has('read_file')||!names.has('edit_file'))throw Error('Project coding tools are unavailable')
@@ -50,6 +52,7 @@ export class ProjectAgentHost {
    signal.throwIfAborted();check()
    if(!names.has(name)||!args||typeof args!=='object'||Array.isArray(args))throw Error('Tool is unavailable in this Agent session')
    const {index,arguments:values}=folderArguments(args,grant!.roots.length),root=grant!.roots[index]
+   if(isWindowsDriveRoot(root)&&!readTools.includes(name))throw Error('Drive access is read-only. Select a specific working folder for edits or commands.')
    // Both agents may reason concurrently. Their project operations run in order,
    // through the existing file editor and command lifecycle, with one host root.
    const previous=this.queues.get(root)??Promise.resolve()

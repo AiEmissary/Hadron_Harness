@@ -114,3 +114,5 @@ export interface VerificationEvidence {
   receipts: Array<{ id: string; tool: string; recordedAt: string; result: string; truncated: boolean }>
   omitted: number
 }
+/** Drive roots can be browsed as a separate, read-only selection in Hadron. */
+export const isWindowsDriveRoot = (value: string): boolean => /^[a-z]:[\\/]$/i.test(value)

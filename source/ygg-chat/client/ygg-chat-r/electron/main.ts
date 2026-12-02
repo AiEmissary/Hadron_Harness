@@ -1725,7 +1725,7 @@ authHandle('collaboration:project-select',async (_event,workspace:unknown,slot:u
   desktopProjectDraftHost.get().validateWorkspace(owner,workspace)
   if(options?.mode!==undefined&&!['add','replace'].includes(options.mode))throw Error('Invalid folder selection')
   const previous=options?.mode==='add'&&options.existingId?projectReadHost.selectionDirectories(owner,options.existingId,workspace,options.source??slot as 'a'|'b'|'shared'|'continuous'):[]
-  const selected=await dialog.showOpenDialog(mainWindow!,{title:'Choose working folders',properties:['openDirectory','multiSelections']})
+  const selected=await dialog.showOpenDialog(mainWindow!,{title:'Choose working folders or drives',properties:['openDirectory','multiSelections']})
   if(selected.canceled||!selected.filePaths[0])return null
   if(publicAuthState().user?.id!==owner)throw Error('Local account changed during selection')
   const grant=projectReadHost.grant(owner,workspace,slot as 'a'|'b'|'shared'|'continuous',[...previous,...selected.filePaths],projectProtectedRoots())

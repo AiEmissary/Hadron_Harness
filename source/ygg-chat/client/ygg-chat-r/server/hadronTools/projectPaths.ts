@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import {isWindowsDriveRoot} from '../../../../shared/collaboration.js'
 
 export const insideProject = (root: string, target: string): boolean => {
   const relative = path.relative(root, target)
@@ -12,20 +13,21 @@ const guardedRoots = new Set<string>()
 const foldPath = (value: string) => process.platform === 'win32' ? value.toLowerCase() : value
 function assertNotProtected(target: string, root: string): void {
   const folded = foldPath(target)
-  for (const guarded of guardedRoots) if (!insideProject(foldPath(guarded), foldPath(root)) && insideProject(foldPath(guarded), folded)) throw Error('Blocked: this path is inside a protected Hadron runtime or account folder. Changing it requires your explicit confirmation, so the agent was stopped.')
+  for (const guarded of guardedRoots) if (!insideProject(foldPath(guarded), foldPath(root)) && insideProject(foldPath(guarded), folded)) throw Error('This path is inside a protected application or account folder.')
 }
 
-export function selectedProjectRoot(root: string, protectedRoots: string[] = []): string {
+export function selectedProjectRoot(root: string, protectedRoots: string[] = [], allowWindowsDrive = false): string {
   if (!path.isAbsolute(root)) throw Error('Absolute selected project required')
   const canonical = fs.realpathSync(root), stat = fs.lstatSync(root)
+  const drive = allowWindowsDrive && process.platform==='win32' && isWindowsDriveRoot(canonical)
   const protectedPaths=protectedRoots.flatMap(item=>{
     const absolute=path.resolve(item)
-    try{return [absolute,fs.realpathSync(absolute)]}
+    try{return [absolute,fs.realpathSync.native(absolute)]}
     catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return [absolute];throw Error('Protected application folder could not be verified')}
   })
   for (const item of protectedPaths) guardedRoots.add(item)
-  if(canonical===path.parse(canonical).root)throw Error('Choose individual working folders instead of a whole drive. You can attach several folders.')
-  if (stat.isSymbolicLink() || !stat.isDirectory() || canonical.split(path.sep).some(deniedProjectName) || protectedPaths.some(item=>insideProject(item,canonical)||insideProject(canonical,item))) {
+  if(!drive&&canonical===path.parse(canonical).root)throw Error('Choose individual working folders instead of a whole drive. You can attach several folders.')
+  if (stat.isSymbolicLink() || !stat.isDirectory() || canonical.split(path.sep).some(deniedProjectName) || protectedPaths.some(item=>insideProject(item,canonical)||(!drive&&insideProject(canonical,item)))) {
     throw Error('Choose a project folder outside protected application and account folders')
   }
   return canonical
@@ -35,6 +37,12 @@ export function selectedProjectRoot(root: string, protectedRoots: string[] = [])
 export function projectPath(root: string, raw: unknown, options: { rootAllowed?: boolean; missingLeaf?: boolean; missingParents?:boolean } = {}): string {
   const resolved = resolveProjectPath(root, raw, options)
   assertNotProtected(resolved, root)
+  if(isWindowsDriveRoot(root)){
+    const canonical=fs.realpathSync.native(resolved)
+    if(!insideProject(root,canonical))throw Error('Project path escaped its drive')
+    if(path.relative(root,canonical).split(path.sep).some(deniedProjectName))throw Error('Project path is unavailable')
+    assertNotProtected(canonical,root)
+  }
   return resolved
 }
 function resolveProjectPath(root: string, raw: unknown, options: { rootAllowed?: boolean; missingLeaf?: boolean; missingParents?:boolean } = {}): string {

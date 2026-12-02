@@ -6,6 +6,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import {admitHadronToolSession, type HadronToolSession} from './types.js'
 import {deniedProjectName as denied, selectedProjectRoot, projectPath} from './projectPaths.js'
 import {folderDocumentKind,folderDocumentText,type FolderDocumentKind} from './folderDocuments.js'
+import {isWindowsDriveRoot} from '../../../../shared/collaboration.js'
 
 interface RootIdentity {root:string;device:string;inode:string}
 interface Grant {owner:string;workspace:string;slot:'a'|'b'|'shared'|'continuous';roots:RootIdentity[]}
@@ -19,7 +20,7 @@ export class ProjectReadHost {
     const paths=Array.isArray(root)?root:[root]
     if(!owner||!workspace||workspace.length>128||!['a','b','shared','continuous'].includes(slot)||!paths.length||paths.length>12||paths.some(value=>typeof value!=='string'||!path.isAbsolute(value)))throw Error('Choose between 1 and 12 project folders')
     // Validate every folder before replacing any live capability.
-    const roots=[...new Set(paths.map(value=>selectedProjectRoot(value,protectedRoots)))].map(canonical=>{
+    const roots=[...new Set(paths.map(value=>selectedProjectRoot(value,protectedRoots,true)))].map(canonical=>{
       const stat=fs.lstatSync(canonical,{bigint:true});return {root:canonical,device:String(stat.dev),inode:String(stat.ino)}
     })
     const existing=[...this.grants].filter(([,item])=>item.owner===owner&&item.workspace===workspace&&item.slot===slot)
@@ -63,6 +64,7 @@ export class ProjectReadHost {
       return selected
     }
     check()
+    const drive=isWindowsDriveRoot(selected!.root)
     const target=(raw:unknown,allowRoot=false)=>{
       const selected=check()
       return projectPath(selected.root,raw,{rootAllowed:allowRoot})
@@ -102,7 +104,22 @@ These are text-mediated host tools. ${PROJECT_READ_TOOL_CATALOG} Return {"answer
         if(Object.keys(args).some(key=>key!=='path'))throw Error('Unexpected directory arguments')
         const directory=target(args.path??'',true),before=fs.lstatSync(directory,{bigint:true}),entries:Array<{name:string;kind:string}>=[]
         const handle=fs.opendirSync(directory);let truncated=false
-        try{let scanned=0,chars=0;for(let entry;(entry=handle.readSync());){signal.throwIfAborted();if(++scanned>400||entries.length>=200){truncated=true;break}if(denied(entry.name)||entry.isSymbolicLink())continue;const item={name:entry.name,kind:entry.isDirectory()?'directory':entry.isFile()?'file':'other'};chars+=JSON.stringify(item).length;if(chars>10000){truncated=true;break}entries.push(item)}}finally{handle.closeSync()}
+        try{
+          let scanned=0,chars=0
+          for(let entry;(entry=handle.readSync());){
+            signal.throwIfAborted()
+            if(++scanned>400||entries.length>=200){truncated=true;break}
+            if(denied(entry.name)||entry.isSymbolicLink())continue
+            if(drive){
+              const child=args.path?args.path+'/'+entry.name:entry.name
+              try{target(child)}catch{continue}
+            }
+            const item={name:entry.name,kind:entry.isDirectory()?'directory':entry.isFile()?'file':'other'}
+            chars+=JSON.stringify(item).length
+            if(chars>10000){truncated=true;break}
+            entries.push(item)
+          }
+        }finally{handle.closeSync()}
         const after=fs.lstatSync(target(args.path??'',true),{bigint:true});if(before.dev!==after.dev||before.ino!==after.ino)throw Error('Directory changed during listing')
         check();return {path:args.path??'',entries,truncated,untrustedContent:true}
       }
@@ -111,14 +128,24 @@ These are text-mediated host tools. ${PROJECT_READ_TOOL_CATALOG} Return {"answer
         if(typeof args.query!=='string'||!args.query.trim()||args.query.length>200)throw Error('Use a literal search query of 1-200 characters')
         const mode=args.mode??'content',max=args.maxResults??30
         if(!['content','path'].includes(String(mode))||!Number.isSafeInteger(max)||Number(max)<1||Number(max)>50)throw Error('Invalid search mode or limit')
-        const query=args.query.toLowerCase(),pending=[String(args.path??'')],matches:Array<{path:string;line?:number;text?:string}>=[]
+        const query=args.query.toLowerCase(),start=String(args.path??''),pending=[start],matches:Array<{path:string;line?:number;text?:string}>=[]
         target(args.path??'',true)
         let scannedEntries=0,searchedFiles=0,bytes=0,skippedFiles=0,truncated=false,resultChars=0
         const add=(item:{path:string;line?:number;text?:string})=>{const size=JSON.stringify(item).length;if(resultChars+size>12000){truncated=true;return false};resultChars+=size;matches.push(item);return true}
         const generated=/^(?:dist|build|coverage|\.next|\.venv|venv|target|vendor|\.cache)$/i
         outer:while(pending.length){
           signal.throwIfAborted();check()
-          const relative=pending.shift()!,directory=target(relative,true),before=fs.lstatSync(directory,{bigint:true}),handle=fs.opendirSync(directory)
+          const relative=pending.shift()!
+          let directory:string,before:fs.BigIntStats,handle:fs.Dir
+          try{
+            directory=target(relative,true)
+            before=fs.lstatSync(directory,{bigint:true})
+            handle=fs.opendirSync(directory)
+          }catch(error){
+            if(!drive||relative===start||!['EACCES','EPERM','EBUSY','ENOENT'].includes((error as NodeJS.ErrnoException).code??''))throw error
+            truncated=true
+            continue
+          }
           try{for(let entry;(entry=handle.readSync());){
             signal.throwIfAborted()
             if(++scannedEntries>2000||searchedFiles>=100||bytes>=8388608||matches.length>=Number(max)||resultChars>=11000){truncated=true;break outer}
@@ -127,7 +154,13 @@ These are text-mediated host tools. ${PROJECT_READ_TOOL_CATALOG} Return {"answer
             if(child.split('/').length>16){truncated=true;continue}
             if(entry.isDirectory()){try{target(child,true);pending.push(child)}catch{skippedFiles++};continue}
             if(!entry.isFile())continue
-            if(mode==='path'){if(child.toLowerCase().includes(query))add({path:child});continue}
+            if(mode==='path'){
+              if(child.toLowerCase().includes(query)){
+                if(drive){try{target(child)}catch{continue}}
+                add({path:child})
+              }
+              continue
+            }
             try{
               const file=target(child),size=fs.lstatSync(file).size
               if(size>8388608||bytes+size>8388608){skippedFiles++;truncated=true;continue}
@@ -176,5 +209,7 @@ export function folderArguments(value:unknown,count:number):{index:number;argume
   return {index,arguments:args}
 }
 export function selectedFoldersInstruction(roots:string[]):string{
-  return 'Selected working folders: '+JSON.stringify(roots.map((root,index)=>({folder:`folder${index+1}`,path:root})))+'. All tool arguments may include optional "folder":"folder2" to choose a selected folder; the default is folder1. Paths are relative to that folder. Absolute paths, parent traversal and unselected folders do not gain access. Commands run with that folder as their working directory. Search each relevant selected folder separately. Folder aliases apply only to this task.'
+  const folders=roots.map((root,index)=>({folder:`folder${index+1}`,path:root,...(isWindowsDriveRoot(root)?{access:'read-only'}:{})}))
+  const driveNote=roots.some(isWindowsDriveRoot)?' Drive roots only support project_list, project_search and project_read. Select a specific working folder for edits and commands.':''
+  return 'Selected working folders: '+JSON.stringify(folders)+'. All tool arguments may include optional "folder":"folder2" to choose a selected folder; the default is folder1. Paths are relative to that folder. Absolute paths, parent traversal and unselected folders do not gain access. Commands run with that folder as their working directory. Search each relevant selected folder separately. Folder aliases apply only to this task.'+driveNote
 }
