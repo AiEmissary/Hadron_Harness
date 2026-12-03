@@ -1,6 +1,6 @@
-# Hadron Harness - Release 6.0.9
+# Hadron Harness - Release 6.0.10
 
-Install **Hadron-Harness-6.0.9-win-x64.exe** on Windows x64. The installer lets you choose a location and creates a desktop shortcut. Close the installed copy of Hadron before upgrading. Its saved chats, projects and account connections remain in `%APPDATA%\Hadron-Harness`; uninstall also preserves that data. The local test build uses this same profile, so close it before opening the installed app.
+Install **Hadron-Harness-6.0.10-win-x64.exe** on Windows x64. The installer lets you choose a location and creates a desktop shortcut. Close the installed copy of Hadron before upgrading. Its saved chats, projects and account connections remain in `%APPDATA%\Hadron-Harness`; uninstall also preserves that data. The local test build uses this same profile, so close it before opening the installed app.
 
 ## Using Hadron
 
@@ -20,7 +20,14 @@ ChatGPT defaults to the official Codex browser OAuth flow. Device-code sign-in i
 
 The custom Tool library is in **Settings > Agents and tools > Tool library**. The installed library is `%APPDATA%\Hadron-Harness\hadron-tools`. Normal file-reading, editing and coding tools are built in; they do not require you to add a custom tool. New custom tools are disabled until reviewed and enabled.
 
-## New in release 6.0.9
+## New in release 6.0.10
+
+- Long Work together collaborations have separate deadlines for each stage, so earlier stages leave time for the final answer.
+- Hadron honours folders and drives selected for agents. Windows drive attachments provide read-only access.
+- Optional continuations save work when providers hit usage limits and can resume after limits reset.
+- Hadron can preserve and revise editable 2D and 3D animation scenes in chat. Local animation preview, narration, visual checks and MP4 export use a separate Windows runtime. See [animation runtime setup](https://github.com/AiEmissary/Hadron_Harness/blob/v6.0.10/source/ygg-chat/client/ygg-chat-r/scripts/animation/README.md).
+
+## Included from release 6.0.9
 
 - Clearer "Not finished" results. Each one now says how much is done, why it stopped and whether you need to act: "Waiting for your answer" shows the agent's question; "Partly done" says when a job could only read files (switch on Agent mode to have the changes made) or stopped early without needing you; a failed model request gives its real reason, such as a usage limit.
 - The reply label and the desktop notification say "Waiting for your answer" or "Partly done" instead of a bare "Not finished".
@@ -96,4 +103,4 @@ This Windows installer is unsigned. Windows may identify the publisher as unknow
 
 ## Source and notices
 
-The matching source archive is **Hadron-Harness-6.0.6-source.zip**. It includes build instructions, a source-revision manifest and dependency/provider notices. Preserve the inherited AGPL licence and third-party attribution. These build materials do not represent certification of third-party redistribution permissions. Source and the validated installer are backed up to the user's private GitHub repository.
+Download the matching source from the GitHub release page. It includes build instructions, a source-revision manifest and dependency/provider notices. Preserve the inherited AGPL licence and third-party attribution. These build materials do not represent certification of third-party redistribution permissions. Source and the validated installer are available in the public Hadron Harness GitHub repository.
