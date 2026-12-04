@@ -15,6 +15,7 @@ import {
 } from '../persistence/subagentRunRepo.js'
 import { StreamingRunRepo } from '../persistence/streamingRunRepo.js'
 import type { ProviderToolCall, ProviderToolDefinition } from '../providers/openRouterProvider.js'
+import { getAttachedChatErrorOverrides } from '../providers/providerErrorFormatter.js'
 import type { ProviderTokenStore } from '../providers/tokenStore.js'
 import type { RunSession, RunSessionRegistry } from './runSessionRegistry.js'
 import { ProviderRouter } from './providerRouter.js'
@@ -1036,7 +1037,8 @@ export class SubagentRunService {
             ? error.message
             : String(error)
 
-      this.runRepo.updateRun(runId, { status: 'error', error: message, turnsUsed, toolCallsUsed })
+      const hostedFailure = isHostedChatProvider(provider) ? getAttachedChatErrorOverrides(error)?.userMessage : undefined
+      this.runRepo.updateRun(runId, { status: 'error', error: message, finalResponse: hostedFailure, turnsUsed, toolCallsUsed })
       this.streamingRunRepo.finish(subStreamId, {
         status: 'error',
         endReason: 'error',

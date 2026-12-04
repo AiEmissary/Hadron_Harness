@@ -2,7 +2,7 @@ import { hostedChatModels, type HostedChatProvider } from '../../../../../shared
 import {
   attachPartialOutput, type ProviderGenerateInput, type ProviderGenerateOutput, type ProviderStreamEventHandler,
 } from './openRouterProvider.js'
-import { attachChatErrorCode } from './providerErrorFormatter.js'
+import { attachChatErrorCode, parseRetryAfterMs } from './providerErrorFormatter.js'
 
 const endpoints = {
   groq: 'https://api.groq.com/openai/v1/chat/completions',
@@ -47,8 +47,14 @@ export async function generateHostedTextChat(
   if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('text/event-stream')) {
     await response.body?.cancel().catch(() => {})
     if (response.status === 429) {
-      const userMessage = model.providerLabel + ' rate limit reached. Try again after the free allowance resets.'
-      throw attachChatErrorCode(new Error(userMessage), 'rate_limited', { userMessage })
+      const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after') ?? undefined)
+      const retryAt = new Date(Date.now() + (retryAfterMs ?? NaN))
+      const retryTime = retryAfterMs && Number.isFinite(retryAt.getTime()) ? retryAt.toUTCString() : null
+      const userMessage = model.providerLabel + ' rate limit reached. ' +
+        (retryTime ? 'The provider says to try again after ' + retryTime + '.' : 'Try again later.')
+      throw attachChatErrorCode(new Error(userMessage), 'rate_limited', {
+        userMessage, status: 429, ...(retryTime ? { resetAt: retryAt.getTime() } : {}),
+      })
     }
     if (response.status === 401 || response.status === 403) {
       const userMessage = model.providerLabel + ' rejected the connection. Check Settings → Connections.'

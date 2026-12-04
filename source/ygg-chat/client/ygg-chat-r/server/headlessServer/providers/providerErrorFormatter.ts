@@ -237,7 +237,7 @@ function findHeader(error: unknown, name: string): string | undefined {
 }
 
 /** `Retry-After` is either delta-seconds or an HTTP-date. Both become wall-clock ms. */
-function parseRetryAfterMs(value: string | undefined): number | undefined {
+export function parseRetryAfterMs(value: string | undefined): number | undefined {
   if (!value) return undefined
   const seconds = Number(value.trim())
   if (Number.isFinite(seconds) && seconds >= 0) return Math.round(seconds * 1000)

@@ -93,6 +93,22 @@ it.each(['ovhcloud', 'groq'] as const)('completes an admitted %s text job throug
   expect(payload).toMatchObject({ model: model.id, stream: true })
   expect(payload).not.toHaveProperty('tools')
 })
+it('saves the official retry time when a hosted chat is rate limited without forwarding the provider error body', async () => {
+  const router = new ProviderRouter()
+  const retryTime = new Date('2099-01-01T00:00:00Z').toUTCString()
+  const transport = vi.fn<typeof fetch>().mockResolvedValue(new Response('Untrusted upstream error', {
+    status: 429, headers: { 'retry-after': retryTime },
+  }))
+  desktopCollaborationHost.installHostedChat((route, input, emit) => generateHostedTextChat(route, input, async () => null, emit, transport))
+  generate.mockImplementationOnce((route, input, emit) => router.generate(route, input, emit))
+  expect((await request('', 'POST', { ...a, provider: 'ovhcloud', modelName: hostedChatModels.ovhcloud.id })).status).toBe(202)
+  await vi.waitFor(() => expect(service.status('owner', 'a')?.status).toBe('failed'))
+  const saved = await request('/a/transcript')
+  expect(saved.body).toMatchObject({ id: 'a', status: 'failed',
+    text: 'OVHcloud rate limit reached. The provider says to try again after ' + retryTime + '.' })
+  expect(JSON.stringify(saved.body)).not.toContain('Untrusted upstream error')
+  expect(transport).toHaveBeenCalledTimes(1)
+})
 it('rejects missing/wrong owner, revoked workspace, unsupported authority/model and disabled access', async () => {
   expect((await request('', 'POST', a, null)).status).toBe(401)
   expect((await request('', 'POST', { ...a, fullAccess: true })).status).toBe(400)
