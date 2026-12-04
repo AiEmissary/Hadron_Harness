@@ -39,6 +39,7 @@ interface ElectronAPI {
   helpers:{list:(workspace:string)=>Promise<Array<{id:string;job:string;role:string;parentRun:string;provider:string;model:string;task:string;state:string;runId:string|null;result:string|null}>>;preference:(enabled?:boolean)=>Promise<boolean>}
   hadronSetup:()=>Promise<import('../../../shared/hadronSetup').HadronSetupReport>
   continuousChat: import('../../../shared/continuousChat').ContinuousChatApi
+  hostedChat: { groqStatus(): Promise<boolean>; saveGroqKey(key: string, confirmedFreePlan: boolean): Promise<void>; clearGroqKey(): Promise<void> }
   collaboration: {
     projectAgent:(workspace:string,slot:'a'|'b'|'shared',readGrantId:string)=>Promise<{id:string;label:string;paths?:string[]}>
     agentRevoke:(id:string)=>Promise<void>

@@ -35,6 +35,7 @@ import { HADRON_LIVE_COLLABORATION_ENABLED } from '../../../shared/collaboration
 import { HadronChatgptProbe } from '../server/auth/hadronChatgptProbe.js'
 import { HadronCodexRuntime } from '../server/auth/hadronCodexRuntime.js'
 import { desktopCollaborationHost } from '../server/headlessServer/services/collaboration/desktopHost.js'
+import { generateHostedTextChat } from '../server/headlessServer/providers/hostedTextChat.js'
 import { createDesktopCollaborationAccess } from '../server/headlessServer/services/collaboration/desktopAccess.js'
 import { hadronAppId, hadronName, hadronProtocol, isHadronDesktop, runtimeConfOptions } from '../server/runtimeIdentity.js'
 import { getAuthManager, publicAuthState, disconnectAuth, importLegacyRenderer, enableLocalLogin } from '../server/auth/runtime.js'
@@ -90,6 +91,9 @@ import {
   consolidateSecureSecrets,
   deleteBraveApiKey,
   getBraveApiKey,
+  getGroqApiKey,
+  setGroqApiKey,
+  deleteGroqApiKey,
   hasBraveApiKey,
   setBraveApiKey,
 } from '../server/keytarSecrets.js'
@@ -1463,6 +1467,7 @@ const collaborationAccess = createDesktopCollaborationAccess(() => {
     sessionId: `${process.pid}:${getAuthManager().generation('app')}:${state.codex.sessionId ?? 'none'}:${getClaudeRuntime()?.generation ?? 0}:${hadronChatgpt?.generation ?? 0}:${hadronCodex?.generation ?? 0}` }
 })
 desktopCollaborationHost.install(collaborationAccess.authenticatedOwner)
+desktopCollaborationHost.installHostedChat((provider, input, emit) => generateHostedTextChat(provider, input, getGroqApiKey, emit))
 desktopCollaborationHost.installNativeProvider((input, emit) => getHadronCodexRuntime().generate(input, emit))
 desktopCollaborationHost.installNativeClaude((input,emit)=>{const runtime=getClaudeRuntime();if(!runtime)throw Error('Claude runtime unavailable');return runtime.generate(input,emit)})
 if(HADRON_LIVE_COLLABORATION_ENABLED)desktopProjectDraftHost.enable()
@@ -1677,6 +1682,16 @@ authHandle('project-draft:stop',(_event,id:string)=>desktopProjectDraftHost.get(
 authHandle('project-draft:close',(_event,id:string)=>desktopProjectDraftHost.get().close(projectDraftOwner(),id))
 authHandle('project-draft:journal',(_event,id:string,role:'a'|'b')=>desktopProjectDraftHost.get().journal(projectDraftOwner(),id,role))
   authHandle('project-draft:inspect',(_event,id:string)=>desktopProjectDraftHost.get().inspect(projectDraftOwner(),id))
+
+authHandle('hosted-chat:groq-status', async () => !!await getGroqApiKey(projectDraftOwner()))
+authHandle('hosted-chat:groq-save', async (_event, value: unknown, confirmedFreePlan: unknown) => {
+  const owner = projectDraftOwner()
+  if (confirmedFreePlan !== true || typeof value !== 'string' || !/^gsk_[A-Za-z0-9_-]{15,200}$/.test(value.trim())) {
+    throw new Error('Enter a Groq API key and confirm it belongs to a Free plan organization.')
+  }
+  await setGroqApiKey(owner, value)
+})
+authHandle('hosted-chat:groq-clear', async () => { await deleteGroqApiKey(projectDraftOwner()) })
 
 authHandle('collaboration:setup', async () => {
   const state = publicAuthState()

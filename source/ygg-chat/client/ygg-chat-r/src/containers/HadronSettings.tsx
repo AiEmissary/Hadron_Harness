@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { HadronAppearanceSettings } from '../components/CollaborationPanel/HadronAppearanceSettings'
 import { SubscriptionConnections } from '../components/CollaborationPanel/SubscriptionConnections'
+import { HostedChatConnections } from '../components/UnifiedWorkspace/HostedChatConnections'
 import { HadronToolLibrary } from '../components/CollaborationPanel/HadronToolLibrary'
 import { RecycleBin } from '../components/CollaborationPanel/RecycleBin'
 import { ChatArchive } from '../components/CollaborationPanel/ChatArchive'
@@ -57,7 +58,7 @@ export function HadronSettings() {
     <div ref={content} data-hadron-settings-scroll tabIndex={0} role='region' aria-label='Settings content' className='hadron-settings-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-scroll'>
     <div className='mx-auto max-w-5xl space-y-6 px-4 pb-8 pt-4'>
     <div id='hadron-settings-0' data-hadron-setting='Appearance'><HadronAppearanceSettings /></div>
-    <section id='hadron-settings-1' data-hadron-setting='Connections' aria-labelledby='hadron-connections-title' className='space-y-4 rounded-2xl border bg-white/70 p-5 dark:bg-neutral-900'><h2 id='hadron-connections-title' className='text-xl font-semibold'>Connections</h2><p className='text-sm'>Connect your ChatGPT and Claude subscriptions here. Both agents can use the same subscription; choose their models in each workflow.</p><SubscriptionConnections /></section>
+    <section id='hadron-settings-1' data-hadron-setting='Connections' aria-labelledby='hadron-connections-title' className='space-y-4 rounded-2xl border bg-white/70 p-5 dark:bg-neutral-900'><h2 id='hadron-connections-title' className='text-xl font-semibold'>Connections</h2><p className='text-sm'>Connect your ChatGPT and Claude subscriptions here. Both agents can use the same subscription. Choose their models in each workflow.</p><SubscriptionConnections /><HostedChatConnections /></section>
     <div id='hadron-settings-2'><HadronAgentSettings /></div>
     <section id='hadron-settings-3' data-hadron-setting='Saved data' aria-labelledby='hadron-data-title' className='space-y-3 rounded-2xl border bg-white/70 p-5 dark:bg-neutral-900'><h2 id='hadron-data-title' className='text-xl font-semibold'>Saved data and recovery</h2><p className='text-sm'>Sessions and job logs save automatically. Deleted projects and chats can be restored from the Recycle Bin for 30 days. This does not delete files in your project folders.</p><RecycleBin /><ChatArchive /></section>
     <div id='hadron-settings-4' data-hadron-setting='Setup'><HadronSetup /></div>

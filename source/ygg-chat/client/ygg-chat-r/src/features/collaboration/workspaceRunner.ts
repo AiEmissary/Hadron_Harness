@@ -2,6 +2,7 @@ import {workspaceMessagePath,type UnifiedWorkspaceAction,type UnifiedWorkspaceSt
 import {composeSharedContext,withSharedInstructions} from './attachmentContext'
 import {WORKSPACE_VISUAL_INSTRUCTION} from './workspaceVisuals'
 import {animationBlocks,WORKSPACE_ANIMATION_INSTRUCTION,ANIMATION_DOCUMENT_NAME,ANIMATION_SKILLS_DOCUMENT_NAME,ANIMATION_CHECK_PREFIX,animationSkillsText} from '../../../../../shared/hadronAnimation'
+import {isHostedChatProvider} from '../../../../../shared/hadronProviders'
 import {HADRON_DOCUMENT_MAX_COUNT} from '../../../../../shared/hadronDocuments'
 import {parseHadronImages,type HadronImage} from '../../../../../shared/hadronImages'
 import {continuationFailure} from '../../../../../shared/workspaceContinuation'
@@ -53,19 +54,21 @@ export class WorkspaceRunner {
   if(chat.jobState!=='idle'||this.runs.get(chat.id)&&!this.runs.get(chat.id)!.ended)throw Error('This chat still has work in progress')
   const agents=chat.workType==='individual'?[chat.agent]:['a','b'] as const
   if(agents.some(agent=>!chat.models[agent]?.provider||!chat.models[agent]?.modelName))throw Error('Choose an agent provider and model in the pop-up')
+  const hostedText=agents.some(agent=>isHostedChatProvider(chat.models[agent]?.provider))
+  if(hostedText&&(chat.workType!=='individual'||chat.permission!=='chat'||followUp))throw Error('Choose an individual Chat to use this provider')
   if(Object.values(state.chats).some(other=>other.id!==chat.id&&other.jobState!=='idle'&&(other.workType!=='individual'||chat.workType!=='individual'||other.agent===chat.agent)))throw Error('One of these agents already has work in progress')
   // Large documents belong to the chat, so branches and follow-ups keep them; pictures and short files stay with their own message.
-  const searchable=(chat.attachments??[]).filter(file=>file.searchable)
+  const searchable=hostedText?[]:(chat.attachments??[]).filter(file=>file.searchable)
   const parentId=source?(source.role==='user'?source.parentId:source.id):followUp?followUp.parentId:resume?resume.parentId:chat.selectedId
   const path=workspaceMessagePath({...chat,selectedId:parentId})
-  const currentAnimation=path.flatMap(message=>message.role==='assistant'&&message.state==='completed'?animationBlocks(message.text):[]).at(-1)
-  const baseContext=source?.role==='user'&&source.context?source.context:composeSharedContext([chat.instructions??'',WORKSPACE_VISUAL_INSTRUCTION].filter(Boolean).join('\n\n'),branch||followUp||resume?searchable:chat.attachments??[])
-  const wantsAnimation=!!currentAnimation||/\b(?:animat\w*|video|clip|motion|3d|2d|walk\w*|bounc\w*|rotat\w*|spinn\w*|camera|orbit\w*)\b/i.test(text)
+  const currentAnimation=hostedText?undefined:path.flatMap(message=>message.role==='assistant'&&message.state==='completed'&&!isHostedChatProvider(message.provider)?animationBlocks(message.text):[]).at(-1)
+  const baseContext=hostedText?'':source?.role==='user'&&source.context?source.context:composeSharedContext([chat.instructions??'',WORKSPACE_VISUAL_INSTRUCTION].filter(Boolean).join('\n\n'),branch||followUp||resume?searchable:chat.attachments??[])
+  const wantsAnimation=!hostedText&&(!!currentAnimation||/\b(?:animat\w*|video|clip|motion|3d|2d|walk\w*|bounc\w*|rotat\w*|spinn\w*|camera|orbit\w*)\b/i.test(text))
   const context=wantsAnimation?withSharedInstructions(baseContext,WORKSPACE_ANIMATION_INSTRUCTION,WORKSPACE_ANIMATION_INSTRUCTION):baseContext
   // An alternative question is a sibling of the original, not a repeated follow-up beneath it.
   const id=resume?.id??this.deps.id(),answerId=this.deps.id(),question:WorkspaceMessage={id:this.deps.id(),parentId,role:'user',text,state:'completed',...(context?{context}:{})}
   // A reused question sends exactly the large documents its saved context names, so the agent is never told about a document it cannot read.
-  const documents=(source?.role==='user'&&source.context?largeDocumentNames(source.context).map(name=>{
+  const documents=hostedText?[]:(source?.role==='user'&&source.context?largeDocumentNames(source.context).map(name=>{
    const file=searchable.find(item=>item.name===name)
    if(!file)throw Error(`Attach "${name}" again to use it on this branch. It is no longer attached to this chat.`)
    return file
@@ -80,11 +83,11 @@ export class WorkspaceRunner {
    // The skill library is optional: the user's own documents and the current scene keep the limited document slots.
    if(documents.length<HADRON_DOCUMENT_MAX_COUNT&&!documents.some(document=>document.name===ANIMATION_SKILLS_DOCUMENT_NAME))documents.splice(currentAnimation?documents.length-1:documents.length,0,{name:ANIMATION_SKILLS_DOCUMENT_NAME,text:animationSkillsText()})
   }
-  const attached=parseHadronImages(followUp?followUp.images:resume?[]:branch?(source?.role==='user'?source.images:[]) : (chat.attachments??[]).flatMap(file=>file.image?[file.image]:[]))
+  const attached=hostedText?[]:parseHadronImages(followUp?followUp.images:resume?[]:branch?(source?.role==='user'?source.images:[]) : (chat.attachments??[]).flatMap(file=>file.image?[file.image]:[]))
   if(attached.length)question.images=attached
   // A Hadron animation-check picture belongs to its own check only; earlier ones would mislead later requests and use up the picture limit.
-  const images=parseHadronImages([...new Map([...path.flatMap(message=>message.role==='user'&&message.text.startsWith(ANIMATION_CHECK_PREFIX)?[]:message.images??[]),...attached].map(image=>[image.id,image])).values()])
-  const request:WorkspaceRunRequest=structuredClone({id,chatId:chat.id,projectId:state.projectId,nativeWorkspaceId:chat.nativeWorkspaceId,workType:chat.workType,permission:chat.folder?chat.permission:'chat',agent:chat.agent,models:chat.models,maxTurns:resume?.maxTurns??chat.maxTurns,folder:chat.folder,question,answerId,path,...(resume?{continuation:{compact:resume.compact}}:{}),...(images.length?{images}:{}),...(documents.length?{documents}:{})})
+  const images=hostedText?[]:parseHadronImages([...new Map([...path.flatMap(message=>message.role==='user'&&message.text.startsWith(ANIMATION_CHECK_PREFIX)?[]:message.images??[]),...attached].map(image=>[image.id,image])).values()])
+  const request:WorkspaceRunRequest=structuredClone({id,chatId:chat.id,projectId:state.projectId,nativeWorkspaceId:chat.nativeWorkspaceId,workType:chat.workType,permission:chat.folder?chat.permission:'chat',agent:chat.agent,models:chat.models,maxTurns:resume?.maxTurns??chat.maxTurns,folder:hostedText?undefined:chat.folder,question,answerId,path,...(resume?{continuation:{compact:resume.compact}}:{}),...(images.length?{images}:{}),...(documents.length?{documents}:{})})
   // Build and validate locally before clearing the user's draft or showing an admitted task.
   let record:{request:WorkspaceRunRequest;handle:WorkspaceRunHandle;ended:boolean}|undefined
   const buffered:WorkspaceRunEvent[]=[]
@@ -119,7 +122,7 @@ export class WorkspaceRunner {
   this.deps.dispatch({type:'follow-updates',chatId:chat.id,value:true})
   this.deps.dispatch({type:'job',chatId:chat.id,id,state:'running'})
   // Large documents stay attached for follow-ups (remove them from the attachment list); pictures and short files are used once.
-  if(!branch&&!followUp&&!resume){this.deps.dispatch({type:'draft',chatId:chat.id,text:''});this.deps.dispatch({type:'attachments',chatId:chat.id,files:(chat.attachments??[]).filter(file=>file.searchable)})}
+  if(!branch&&!followUp&&!resume){this.deps.dispatch({type:'draft',chatId:chat.id,text:''});if(!hostedText)this.deps.dispatch({type:'attachments',chatId:chat.id,files:(chat.attachments??[]).filter(file=>file.searchable)})}
   this.deps.error(chat.id,null)
   for(const event of buffered)changed(event)
   try{await handle.start()}

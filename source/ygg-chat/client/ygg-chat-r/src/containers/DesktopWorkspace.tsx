@@ -15,6 +15,8 @@ import {UnifiedWorkspaceHelp} from '../components/UnifiedWorkspace/UnifiedWorksp
 import {WorkspaceDestination,type SelectionProject} from '../components/UnifiedWorkspace/WorkspaceDestination'
 import {WorkspaceTextDialog} from '../components/UnifiedWorkspace/WorkspaceTextDialog'
 import {SubscriptionConnections} from '../components/CollaborationPanel/SubscriptionConnections'
+import {hostedChatConnectionChanged} from '../components/UnifiedWorkspace/HostedChatConnections'
+import {hostedChatModels} from '../../../../shared/hadronProviders'
 import {AttachmentPicker} from '../components/CollaborationPanel/AttachmentPicker'
 import type {MessageAction,MessageExcerpts} from '../components/UnifiedWorkspace/UnifiedChatSurface'
 
@@ -46,10 +48,22 @@ function DesktopConversation({runtime}:{runtime:DesktopWorkspaceRuntime}){
  const [attachmentChat,setAttachmentChat]=useState<WorkspaceChat|null>(null)
  useEffect(()=>{
   let alive=true
+  const api=window.electronAPI.hostedChat
+  const publishHosted=(provider:'groq'|'ovhcloud',connected:boolean)=>{
+   if(!alive)return
+   const model=hostedChatModels[provider]
+   setProviders(current=>[...current.filter(item=>item.provider!==provider),{provider,label:model.providerLabel,connected,models:[model]}])
+  }
+  if(api){publishHosted('ovhcloud',true);void api.groqStatus().then(value=>publishHosted('groq',value)).catch(()=>publishHosted('groq',false))}
   void refreshProviderChoices({setup:()=>window.electronAPI.collaboration.setup(),claudeModels:()=>window.electronAPI.continuousChat.claudeModels()},{setup:()=>{},provider:provider=>{if(alive)setProviders(current=>[...current.filter(item=>item.provider!==provider.provider),provider])},error:provider=>{if(alive){const state=runtime.session.getSnapshot().state;runtime.session.error(state.activeChatId,`${provider} could not be checked. Open the three dots to check its connection.`)}}})
   return()=>{alive=false}
  },[runtime,revision])
- useEffect(()=>{const changed=()=>setRevision(value=>value+1);window.addEventListener('hadron-subscription-changed',changed);window.addEventListener('focus',changed);return()=>{window.removeEventListener('hadron-subscription-changed',changed);window.removeEventListener('focus',changed)}},[])
+ useEffect(()=>{
+  const changed=()=>setRevision(value=>value+1)
+  const events=['hadron-subscription-changed',hostedChatConnectionChanged,'focus']
+  events.forEach(event=>window.addEventListener(event,changed))
+  return()=>events.forEach(event=>window.removeEventListener(event,changed))
+ },[])
  useEffect(()=>{
   let previous=runtime.session.getSnapshot().state.chats
   return runtime.session.subscribe(()=>{const current=runtime.session.getSnapshot().state.chats;const ended=Object.values(current).some(chat=>chat.jobState==='idle'&&previous[chat.id]&&previous[chat.id].jobState!=='idle');previous=current;if(ended)window.dispatchEvent(new Event('hadron-subscription-changed'))})

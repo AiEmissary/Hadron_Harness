@@ -6,6 +6,7 @@ import {contextCopyHost,copyReferenceChat,copyReferenceChats,type CopySource} fr
 import {HadronHelpers} from '../hadronTools/helpers.js'
 import {helperHost} from '../hadronTools/helperHost.js'
 import { registerIndependentJobsRoutes } from './routes/independentJobsRoutes.js'
+import { hostedChatModels, isHostedChatProvider } from '../../../../shared/hadronProviders.js'
 import { IndependentJobService } from './services/collaboration/independentJobService.js'
 import { createHadronToolSession, readHadronToolActivity, recordHadronToolActivity } from '../hadronTools/toolSession.js'
 import {withWebResearch} from '../hadronTools/webResearch.js'
@@ -569,7 +570,10 @@ export function registerHeadlessServerRoutes(app: Express, deps: HeadlessServerR
       return createHadronToolSession({ root, owner, job: input.id, mode: input.toolMode,authorize:()=>authorizeCollaborationConversation(owner,input.conversationId) })
     })(), input.documents),
     toolActivity: (owner, input) => process.env.HADRON_TOOLS_LIBRARY ? readHadronToolActivity(process.env.HADRON_TOOLS_LIBRARY, owner, input.id) : [],
-    runs: new SubagentRunRepo({ statements: deps.statements }), allowedModels: desktopCollaborationHost.allowedModels, admitModel:(provider,model)=>(provider==='claudecode'?desktopCollaborationHost.allowedClaudeModels:desktopCollaborationHost.allowedModels).has(model), journal: jobJournal, visibleProgress: journalProgress,
+    runs: new SubagentRunRepo({ statements: deps.statements }), allowedModels: desktopCollaborationHost.allowedModels, admitModel:(provider,model)=>isHostedChatProvider(provider)
+      ? model===hostedChatModels[provider].id
+      : (provider==='claudecode'?desktopCollaborationHost.allowedClaudeModels:desktopCollaborationHost.allowedModels).has(model),
+    journal: jobJournal, visibleProgress: journalProgress,
     authorize: (ownerId, input) => authorizeCollaborationConversation(ownerId, input.conversationId) })
   contextCopyHost.list=(owner,workspace)=>{
     authorizeCollaborationConversation(owner,workspace)

@@ -1,4 +1,4 @@
-import type {HadronProvider} from '../../../../../shared/hadronProviders'
+import {isHadronProvider,type HadronProvider} from '../../../../../shared/hadronProviders'
 import type {WorkspaceContinuation,WorkspaceFailure} from '../../../../../shared/workspaceContinuation'
 
 export interface WorkspaceAttachment {id:string;name:string;text:string;image?:import('../../../../../shared/hadronImages').HadronImage;searchable?:true}
@@ -138,7 +138,7 @@ export function unifiedWorkspaceReducer(state:UnifiedWorkspaceState,action:Unifi
     modelDefaults={...modelDefaults}
     for(const agent of ['a','b'] as const){
       const model=action.models[agent],previous=chat.models[agent]
-      if(model&&(model.provider==='openaichatgpt'||model.provider==='claudecode')&&
+      if(model&&isHadronProvider(model.provider)&&
         (!previous||model.provider!==previous.provider||model.modelName!==previous.modelName))modelDefaults[agent]={...model}
     }
   }

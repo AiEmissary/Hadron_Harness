@@ -3,6 +3,7 @@ import {CONTINUOUS_INPUT_MAX_BYTES,type ContinuousChatApi,type ContinuousChatVie
 import type {WorkspaceRunRequest,WorkspaceRunTransport,WorkspaceRunEvent} from './workspaceRunner'
 import {workspaceReplyState} from './workspaceHistory'
 import {workspaceHandoverContext} from './workspaceContext'
+import {isSubscriptionProvider} from '../../../../../shared/hadronProviders'
 
 export interface ContinuousRunReference {id:string;workspaceId:string}
 export function continuousWorkspaceTransport(deps:{
@@ -13,6 +14,8 @@ export function continuousWorkspaceTransport(deps:{
   if(request.workType!=='continuous'||request.permission!=='chat')throw Error('Continuous conversation uses Chat permissions')
   const a=request.models.a,b=request.models.b
   if(!a?.provider||!a.modelName||!b?.provider||!b.modelName)throw Error('Choose both agent providers and models')
+  if(!isSubscriptionProvider(a.provider)||!isSubscriptionProvider(b.provider))throw Error('Hosted models support individual text chat only')
+  const providers={a:a.provider,b:b.provider}
   const selected=request.path.at(-1),parent=selected?.origin
   const continuation=!request.continuation&&!request.path.some(message=>message.edited||message.note)&&selected?.role==='assistant'&&parent?.kind==='continuous'&&parent.fullContext?parent.id:undefined
   const context=continuation||!request.path.length?'':workspaceHandoverContext(request.path,'',request.agent,request.continuation?.compact?8000:16000)
@@ -49,7 +52,7 @@ export function continuousWorkspaceTransport(deps:{
    try{await deps.checkpoint?.()}catch(error){deps.remember(null);changed({text:'The conversation was not sent because its saved checkpoint failed.',state:'failed',error:error instanceof Error?error.message:'Save failed'});return}
    if(disposed||stopRequested)return
    posted=true
-   const common={...(request.images?.length?{images:request.images}:{}),...(request.documents?.length?{documents:request.documents}:{}),id:request.id,models:{a:a.modelName,b:b.modelName},providers:{a:a.provider,b:b.provider},maxTurns:request.maxTurns,maxSeconds:3600,
+   const common={...(request.images?.length?{images:request.images}:{}),...(request.documents?.length?{documents:request.documents}:{}),id:request.id,models:{a:a.modelName,b:b.modelName},providers,maxTurns:request.maxTurns,maxSeconds:3600,
     ...(request.folder?{projectGrantId:request.folder.id}:{})}
    if(continuation)render(await deps.api.continueSaved(continuation,{...common,instruction:continuationInstruction}))
    else render(await deps.api.start({...common,workspaceId:deps.workspaceId,anchorMessageId,goal:goalWithFiles}))

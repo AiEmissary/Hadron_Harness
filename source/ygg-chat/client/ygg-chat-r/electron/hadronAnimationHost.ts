@@ -4,6 +4,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import type {ChildProcessWithoutNullStreams} from 'node:child_process'
 import {animationBlocks,type AnimationCheck,type AnimationLocator,type AnimationView} from '../../../shared/hadronAnimation.js'
 import {parseHadronImages} from '../../../shared/hadronImages.js'
+import {isHostedChatProvider} from '../../../shared/hadronProviders.js'
 import type {WorkspaceChat} from '../src/features/collaboration/unifiedWorkspace.js'
 import {inspectVoice} from '../scripts/animation/lib/voice.mjs'
 
@@ -24,13 +25,14 @@ export class HadronAnimationHost {
   const chat=this.deps.load(owner,input.chatId)?.chat
   const message=chat?.messages.find(message=>message.id===input.messageId)
   if(!chat||!message||message.role!=='assistant'||message.state!=='completed')throw Error('The completed animation is still being saved. Try opening its preview again shortly.')
+  if(isHostedChatProvider(message.provider))throw Error('Hosted chat replies can only be displayed as text.')
   const animation=animationBlocks(message.text)[input.index]
   if(!animation)throw Error('This saved reply has no usable animation')
   const identity=(item:typeof message,index:number,source:string)=>hash(JSON.stringify([owner,chat.projectId,chat.id,item.id,index,source]))
   const ancestors:Array<{artifactId:string}>=[],seen=new Set<string>();let parent=message.parentId
   while(parent&&ancestors.length<64&&!seen.has(parent)){
    seen.add(parent);const previous=chat.messages.find(item=>item.id===parent);if(!previous)break;parent=previous.parentId
-   if(previous.role!=='assistant'||previous.state!=='completed')continue
+   if(previous.role!=='assistant'||previous.state!=='completed'||isHostedChatProvider(previous.provider))continue
    const older=animationBlocks(previous.text)[input.index];if(!older||older.scene.dimension!==animation.scene.dimension)continue
    const ids=new Set(older.scene.nodes.map(node=>node.id)),common=animation.scene.nodes.filter(node=>ids.has(node.id)).length
    if(common<Math.max(older.scene.nodes.length,animation.scene.nodes.length)*.5)continue

@@ -1,4 +1,4 @@
-import { admittedHadronModel, type HadronProvider } from '../../../../../../shared/hadronProviders.js'
+import { admittedHadronModel, isHostedChatProvider, type HadronProvider } from '../../../../../../shared/hadronProviders.js'
 import { parseIndependentJob, type IndependentJobInput, type IndependentJobStatus, type IndependentJobTree } from '../../../../../../shared/independentJobs.js'
 import type { IndependentJobsRepo } from '../../persistence/independentJobsRepo.js'
 import type { SubagentRunRepo } from '../../persistence/subagentRunRepo.js'
@@ -86,6 +86,7 @@ export class IndependentJobService {
     if (input.toolMode && !this.deps.toolSession) throw new Error('Hadron tools are unavailable in this host')
     if (!Number.isSafeInteger(deadlineMs) || deadlineMs < 1 || deadlineMs > 600000) throw new Error('Invalid job deadline')
     const conversationHistory = this.deps.history?.(ownerId, input) ?? []
+    if (isHostedChatProvider(input.provider) && conversationHistory.length) throw new Error('Hosted chat requires a text-only handover')
     const configJson = JSON.stringify({ ...input, deadlineMs })
     const row = this.deps.jobs.create({ id: input.id, ownerId, conversationId: input.conversationId, anchorMessageId: input.anchorMessageId,
       configJson, configHash: proposalHash(configJson) })
@@ -116,10 +117,10 @@ export class IndependentJobService {
         ? withHadronToolDeadline(baseSession, startedAt + deadlineMs - independentJobReportMarginMs(deadlineMs)) : baseSession
       const child = await this.deps.agents.spawnDetached({ conversationId: input.conversationId, parentMessageId: input.anchorMessageId,
         images:input.images, prompt: JSON.stringify({ schemaVersion: 1, task: input.task, context: input.context, ...(conversationHistory.length ? { conversationHistory } : {}) }),
-        systemPrompt: buildHadronWorkerPrompt('independent_job'),
+        systemPrompt: isHostedChatProvider(input.provider) ? 'Answer the user’s task in the supplied JSON. Reply in plain text.' : buildHadronWorkerPrompt('independent_job'),
         provider: input.provider, modelName: input.modelName, userId: ownerId, lineageId: null, rootPath: null,
         tools: [], maxTurns: 1, operationMode: 'plan', autoApprove: false, fullAccess: false, autoCompactionEnabled: false,
-      }, { signal, toolPolicy: 'none', toolSession,helpers:{jobId:input.id,role:this.deps.jobs.agentLabel(input.id,ownerId)??'agent'}, onPrepared: prepared => {
+      }, { signal, toolPolicy: 'none', toolSession,...(!isHostedChatProvider(input.provider)?{helpers:{jobId:input.id,role:this.deps.jobs.agentLabel(input.id,ownerId)??'agent'}}:{}), onPrepared: prepared => {
         entry.handle = prepared.handle ?? undefined
         signal.throwIfAborted(); this.authorize(ownerId, input)
         if (!prepared.handle) throw new Error('Owned job handle required')

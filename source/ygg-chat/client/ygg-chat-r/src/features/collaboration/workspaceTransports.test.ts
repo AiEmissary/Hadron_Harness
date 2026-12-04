@@ -21,6 +21,27 @@ it('starts a fresh bounded continuous handover after a context failure instead o
 const request=(workType:WorkspaceRunRequest['workType']):WorkspaceRunRequest=>({id:'request',chatId:'chat',projectId:'project',workType,permission:'chat',agent:'a',models:{a:{provider:'openaichatgpt',modelName:'model-a'},b:{provider:'claudecode',modelName:'model-b'}},maxTurns:100,folder:undefined,question:{id:'question',parentId:null,role:'user',text:'Continue this work',state:'completed'},answerId:'answer',path:[]})
 const wait=async(condition:()=>boolean)=>{for(let i=0;i<100;i++){if(condition())return;await new Promise(resolve=>setImmediate(resolve))}throw Error('Task did not settle')}
 const sharedStatus=(status='completed'):ProposalSessionStatus=>({schemaVersion:1,sessionId:'request',conversationId:'workspace',phase:'independent_proposals',status:status as ProposalSessionStatus['status'],revision:1,limits:{deadlineMs:120000,maxRequestsPerParticipant:1},participants:[{id:'a',provider:'openaichatgpt',modelName:'model-a',status:'completed',runId:'run-a',streamId:null},{id:'b',provider:'claudecode',modelName:'model-b',status:'completed',runId:'run-b',streamId:null}],artifacts:[],error:null,collaboration:{phase:'finished',maxRequests:5,stages:[{id:'final',participantId:'a',modelName:'model-a',status:'completed',text:'Here is the combined answer.',verified:false}]}})
+it('submits hosted chat without folder authority, attachments or a native history reference',async()=>{
+ const input=request('individual')
+ input.models.a={provider:'ovhcloud',modelName:'DeepSeek-V4.1-Flash-1017'}
+ input.folder={id:'private-folder',label:'Private'}
+ input.path=[{id:'previous',parentId:null,role:'assistant',agent:'a',provider:'ovhcloud',state:'completed',text:'Prior visible reply',
+  context:'private attachment excerpt',note:'private note',origin:{kind:'independent',id:'private-job',nodeId:'response'}}]
+ const client={prepare:vi.fn(async(value:any)=>({...value,conversationId:'native',anchorMessageId:'anchor'})),
+  start:vi.fn(async(value:any)=>({schemaVersion:1 as const,id:value.id,conversationId:'native',status:'running',revision:1,
+   provider:'ovhcloud' as const,modelName:'DeepSeek-V4.1-Flash-1017',runId:'run',streamId:'stream'})),
+  status:vi.fn(),stop:vi.fn(),transcript:vi.fn(),stream:vi.fn(async()=>({cursor:0,terminal:true as const}))}
+ let saved:any=null
+ const handle=individualWorkspaceTransport({client,workspaceId:'workspace',store:()=>({read:()=>saved,write:value=>{saved=value},clear:()=>{saved=null}}),pollMs:100000}).create(input,()=>{})
+ handles.push(handle)
+ await handle.start()
+ expect(client.start).toHaveBeenCalledTimes(1)
+ const sent=client.start.mock.calls[0][0]
+ expect(sent.context).toContain('Prior visible reply')
+ expect(sent.context).not.toMatch(/private attachment|private note/)
+ for(const field of ['toolMode','projectGrantId','images','documents'])expect(sent).not.toHaveProperty(field)
+ expect(client.prepare.mock.calls[0][0]).not.toHaveProperty('parent')
+})
 it('can send a drawing-heavy GPT conversation to Claude without a manual excerpt',async()=>{
  const input=request('individual');input.images=[fixtureImage];input.agent='b';input.question.text='Give me an outline of a cow with long horns'
  input.path=[{id:'drawing',parentId:null,role:'assistant',agent:'a',provider:'openaichatgpt',text:'```svg\n<svg>'+'.'.repeat(30000)+'</svg>\n```',state:'completed'}]

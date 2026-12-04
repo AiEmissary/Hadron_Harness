@@ -3,6 +3,7 @@ import type {ParticipantOption} from '../../features/collaboration/setup'
 import type {WorkspaceChat} from '../../features/collaboration/unifiedWorkspace'
 import type {WorkspaceSession} from '../../features/collaboration/workspaceSession'
 import {UnifiedChatSurface,type MessageAction,type MessageExcerpts} from './UnifiedChatSurface'
+import {isHostedChatProvider} from '../../../../../shared/hadronProviders'
 
 export interface UnifiedWorkspaceProps {
  session:WorkspaceSession;disabled?:boolean;providers:ReadonlyArray<ParticipantOption>;help:ReactNode;connections?:ReactNode;reasoningControl?:ReactNode;
@@ -31,7 +32,8 @@ export function UnifiedWorkspace(props:UnifiedWorkspaceProps){
  const agents=chat.workType==='individual'?[chat.agent]:['a','b'] as const
  const canBranch=!props.disabled&&chat.jobState==='idle'&&agents.every(agent=>{
   const model=chat.models[agent],provider=props.providers.find(item=>item.provider===model?.provider)
-  return provider?.connected&&provider.models.some(item=>item.id===model?.modelName)
+  const allowed=!isHostedChatProvider(model?.provider)||(chat.workType==='individual'&&chat.permission==='chat')
+  return allowed&&provider?.connected&&provider.models.some(item=>item.id===model?.modelName)
  })
  return <UnifiedChatSurface chat={chat} providers={props.providers} help={props.help} connections={props.connections} reasoningControl={props.reasoningControl}
   error={snapshot.errors[chat.id]??undefined} canSend={canBranch&&!!chat.draft.trim()} canBranch={canBranch} onBranch={(messageId,text)=>session.branch(chat.id,messageId,text)} onCheckAnimation={canBranch?(messageId,text,image)=>session.checkAnimation(chat.id,messageId,text,image):undefined} selectedIds={snapshot.selections[chat.id]}

@@ -1,6 +1,6 @@
 import {parseHadronImages,type HadronImage} from './hadronImages.js'
 import {parseHadronDocuments,type HadronDocument} from './hadronDocuments.js'
-import { isHadronProvider, type HadronProvider } from './hadronProviders.js'
+import { hostedChatModels, isHadronProvider, isHostedChatProvider, type HadronProvider } from './hadronProviders.js'
 export interface IndependentJobInput {
   schemaVersion: 1; id: string; conversationId: string; anchorMessageId: string
   images?:HadronImage[]
@@ -59,6 +59,10 @@ export function parseIndependentJob(value: unknown): IndependentJobInput {
   }
   if (typeof input.context !== 'string' || input.context.length > 16000) throw new Error('Invalid job context')
   if (input.toolMode !== undefined && !['web', 'build', 'project', 'agent'].includes(input.toolMode as string)) throw new Error('Unsupported tool mode')
+  if (isHostedChatProvider(input.provider) && (input.modelName !== hostedChatModels[input.provider].id ||
+    input.toolMode !== undefined || input.projectGrantId !== undefined || input.images !== undefined || input.documents !== undefined)) {
+    throw new Error('Hosted models support individual text chat only')
+  }
   if(input.documents!==undefined&&input.toolMode===undefined)throw Error('Large documents need a tool-enabled job')
   if(['project','agent'].includes(input.toolMode as string) ? typeof input.projectGrantId!=='string'||!/^[a-f0-9-]{36}$/.test(input.projectGrantId) : input.projectGrantId!==undefined)throw Error('Invalid project access reference')
   return { schemaVersion: 1, id: text('id', 128), conversationId: text('conversationId', 128), anchorMessageId: text('anchorMessageId', 128),

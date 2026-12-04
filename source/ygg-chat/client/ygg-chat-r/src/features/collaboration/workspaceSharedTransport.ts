@@ -1,5 +1,6 @@
 import {sharedWorkspaceActivity} from './workspaceActivity'
 import type {ProposalSessionInput} from '../../../../../shared/collaboration'
+import {isSubscriptionProvider} from '../../../../../shared/hadronProviders'
 import {CollaborationAdmission,type AdmissionState,type AdmissionStore} from './admission'
 import {CollaborationSupervisor,type CollaborationView} from './supervisor'
 import type {createCollaborationClient} from './client'
@@ -19,7 +20,8 @@ export function sharedWorkspaceTransport(deps:{client:Client;workspaceId:string;
   if(request.permission==='agent'&&(!request.folder||!deps.agentAccess))throw Error('Attach a coding folder and choose Agent mode')
   const participants=(['a','b'] as const).map(id=>{
    const model=request.models[id];if(!model?.provider||!model.modelName)throw Error('Choose both agent providers and models')
-   return {id,...model}
+   if(!isSubscriptionProvider(model.provider))throw Error('Hosted models support individual text chat only')
+   return {id,provider:model.provider,modelName:model.modelName}
   })
   const selected=request.path.at(-1),parent=selected?.origin
   const parentSessionId=!request.continuation&&workspaceHistorySize(request.path)<20000&&!request.path.some(message=>message.edited||message.note)&&selected?.role==='assistant'&&selected.state==='completed'&&parent?.kind==='shared'?parent.id.replace(/^shared:/,''):undefined

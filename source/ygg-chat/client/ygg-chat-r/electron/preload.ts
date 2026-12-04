@@ -45,6 +45,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     repair:(id:string)=>ipcRenderer.invoke('project-draft:repair',id),
     automate:(id:string)=>ipcRenderer.invoke('project-draft:automate',id),
     } satisfies import('../../../shared/projectBuild.js').ProjectDraftApi,
+  hostedChat: {
+    groqStatus: () => ipcRenderer.invoke('hosted-chat:groq-status'),
+    saveGroqKey: (key: string, confirmedFreePlan: boolean) => ipcRenderer.invoke('hosted-chat:groq-save', key, confirmedFreePlan),
+    clearGroqKey: () => ipcRenderer.invoke('hosted-chat:groq-clear'),
+  },
   collaboration: {
     projectAgent:(workspace:string,slot:'a'|'b'|'shared',readGrantId:string)=>ipcRenderer.invoke('collaboration:project-agent',workspace,slot,readGrantId),
     agentRevoke:(id:string)=>ipcRenderer.invoke('collaboration:agent-revoke',id),

@@ -1,6 +1,6 @@
 import {parseHadronImages,type HadronImage} from './hadronImages.js'
 import {parseHadronDocuments,type HadronDocument} from './hadronDocuments.js'
-import { isHadronProvider, type HadronProvider } from './hadronProviders.js'
+import { isSubscriptionProvider, type HadronProvider, type SubscriptionProvider } from './hadronProviders.js'
 /** Legacy proposal admission plus explicit bounded collaboration. No credentials or tool capabilities in input. */
 export const HADRON_LIVE_COLLABORATION_ENABLED = true
 export const PROPOSAL_CONTEXT_MAX_CHARS = 16_000
@@ -21,7 +21,7 @@ export interface ProposalSessionInput {
   workflow?: 'review_and_synthesis' | 'review_verify_and_synthesis'
   projectGrantId?: string
   projectMode?:'agent'
-  participants: Array<{ id: string; provider: HadronProvider; modelName: string }>
+  participants: Array<{ id: string; provider: SubscriptionProvider; modelName: string }>
 }
 
 /** Public projection. Optional collaboration includes unverified saved stage text, never private handles. */
@@ -81,7 +81,7 @@ export function parseProposalSession(value: unknown): ProposalSessionInput {
     const participant = object(value)
     exactKeys(participant, ['id', 'provider', 'modelName'])
     const id = text(participant.id, 'participant ID', 64)
-    if (!/^[a-zA-Z0-9_-]+$/.test(id) || !isHadronProvider(participant.provider)) {
+    if (!/^[a-zA-Z0-9_-]+$/.test(id) || !isSubscriptionProvider(participant.provider)) {
       throw new Error('Unsupported participant or provider')
     }
     return { id, provider: participant.provider, modelName: text(participant.modelName, 'model', 256) }

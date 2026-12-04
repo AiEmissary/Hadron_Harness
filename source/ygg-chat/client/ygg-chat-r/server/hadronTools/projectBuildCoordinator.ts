@@ -1,6 +1,6 @@
 import {ProjectReadHost} from './projectRead.js'
 import {admitHadronToolSession,type HadronToolSession} from './types.js'
-import {admittedHadronModel,isHadronProvider,type HadronProvider} from '../../../../shared/hadronProviders.js'
+import {admittedHadronModel,isSubscriptionProvider,type HadronProvider} from '../../../../shared/hadronProviders.js'
 import {createHash, randomUUID} from 'node:crypto'
 import path from 'node:path'
 import {ProjectWriteStore, type ProjectWriteLease} from './projectWrites.js'
@@ -42,7 +42,7 @@ function parseInput(raw:ProjectBuildInput):ProjectBuildInput{
   const models=object(input.models,['a','b'])
   const providers=input.providers===undefined?undefined:object(input.providers,['a','b'])
   if(input.participation&&input.participation!=='both'&&(models.a!==models.b||(providers?.a??'openaichatgpt')!==(providers?.b??'openaichatgpt')))throw Error('Single-agent work must use the same agent for its self-check')
-  if(providers&&(!isHadronProvider(providers.a)||!isHadronProvider(providers.b)))throw Error('Unsupported project provider')
+  if(providers&&(!isSubscriptionProvider(providers.a)||!isSubscriptionProvider(providers.b)))throw Error('Unsupported project provider')
   if(!Array.isArray(input.deliverables)||!input.deliverables.length||input.deliverables.length>20)throw Error('Expected 1–20 deliverables')
   if(!Array.isArray(input.sourcePaths)||input.sourcePaths.length>20||new Set(input.sourcePaths).size!==input.sourcePaths.length)throw Error('Expected up to 20 unique source paths')
   return {id:text(input.id,128),workspaceId:text(input.workspaceId,128),anchorMessageId:text(input.anchorMessageId,128),

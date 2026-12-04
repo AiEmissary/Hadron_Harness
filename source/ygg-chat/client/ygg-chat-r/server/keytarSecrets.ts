@@ -1,6 +1,11 @@
 import { CredentialVault, type CredentialBackend } from './credentialVault.js'
 import { withCredentialVaultLock } from './credentialVaultLock.js'
 const BRAVE_SEARCH_API_KEY_ACCOUNT = 'api-key:brave-search'
+const groqAccount = (owner: string) => 'api-key:groq:' + owner
+
+export const getGroqApiKey = (owner: string) => getSecureSecret(groqAccount(owner))
+export const setGroqApiKey = (owner: string, value: string) => setSecureSecret(groqAccount(owner), value)
+export const deleteGroqApiKey = (owner: string) => deleteSecureSecret(groqAccount(owner))
 
 type KeytarModule = CredentialBackend
 

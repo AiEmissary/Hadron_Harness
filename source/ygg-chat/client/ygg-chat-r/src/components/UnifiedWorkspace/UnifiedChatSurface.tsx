@@ -9,6 +9,7 @@ import type {AgentConversationNode} from '../../../../../shared/independentJobs'
 import {WorkspaceMenu,type WorkspaceMenuProps} from './WorkspaceMenu'
 import './unifiedWorkspace.css'
 import {workspaceVisuals,workspaceVisualText} from '../../features/collaboration/workspaceVisuals'
+import {isHostedChatProvider} from '../../../../../shared/hadronProviders'
 import {WorkspaceVisualPreview} from './WorkspaceVisualPreview'
 import {ANIMATION_CHECK_PREFIX} from '../../../../../shared/hadronAnimation'
 
@@ -33,7 +34,8 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
  const {chat,providers,connections,help,reasoningControl,error,canSend,onDraft,onSend,onStop,onConfigure,onFile,onFolder,onSelect,onMessageAction,onScroll}=props
  const [menu,setMenu]=useState(false),[attachments,setAttachments]=useState(false),[more,setMore]=useState<string|null>(null)
  const [visualMessage,setVisualMessage]=useState<string|null>(null),[freshVisual,setFreshVisual]=useState<string|null>(null)
- const visibleVisuals=workspaceVisuals(chat.messages.find(message=>message.id===visualMessage)?.text??'')
+ const visualsFor=(message?:WorkspaceMessage)=>isHostedChatProvider(message?.provider)?[]:workspaceVisuals(message?.text??'')
+ const visibleVisuals=visualsFor(chat.messages.find(message=>message.id===visualMessage))
  useEffect(()=>setVisualMessage(null),[chat.id])
  const previousVisualReplies=useRef({chatId:chat.id,completed:new Set(chat.messages.filter(message=>message.state==='completed').map(message=>message.id))})
  useEffect(()=>{
@@ -43,7 +45,7 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
   if(previous.chatId===chat.id){
    const updated=chat.messages.filter(message=>message.role==='assistant'&&message.state==='completed'&&!previous.completed.has(message.id)).at(-1)
    if(updated){
-    const visual=workspaceVisuals(updated.text).length>0
+    const visual=visualsFor(updated).length>0
     setVisualMessage(visual?updated.id:null)
     // Only a fresh answer to the user's own request is checked automatically; a reply to a check never is.
     const question=chat.messages.find(message=>message.id===updated.parentId)
@@ -172,7 +174,7 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
  const options=[['copy','Copy'],['copy-to','Copy into chat or project'],['move-to','Move into chat or project'],['copy-new','Copy into a new chat'],['move-new','Move into a new chat'],['note','Add note'],['branch','Branch from here'],['delete','Move selection to bin'],['info','Message information']] as const
  const toolbar=(message:WorkspaceMessage)=><div className='hadron-v2-message-actions' aria-label='Message actions'>
   {message.modelName&&<span>{message.modelName}</span>}
-  {message.role==='assistant'&&workspaceVisuals(message.text).length>0&&<button aria-label='Open visual preview' title='Open visual preview' onClick={()=>setVisualMessage(message.id)}>Visual</button>}
+  {message.role==='assistant'&&visualsFor(message).length>0&&<button aria-label='Open visual preview' title='Open visual preview' onClick={()=>setVisualMessage(message.id)}>Visual</button>}
   <button title='Copy' aria-label='Copy message' onClick={()=>action('copy',message)}><Copy size={14}/></button>
   <button title='Edit' aria-label='Edit message' onClick={()=>action('edit',message)}><Pencil size={14}/></button>
   <button title='Branch' aria-label='Branch from message' onClick={()=>action('branch',message)}><GitBranch size={14}/></button>
@@ -206,8 +208,8 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
      </form>:<>
      {toolbar(message)}<small>{message.role==='user'?'You':message.agent==='both'?'Agents A and B':`Agent ${(message.agent??chat.agent).toUpperCase()}`}</small>
      {message.images?.map(image=><img key={image.id} className='hadron-v2-attached-image' src={image.dataUrl} alt={image.name} title={image.name}/>)}
-     <div className='hadron-v2-message-text'>{message.text?workspaceVisualText(message.text):(message.state==='running'?'':message.state==='stopped'?'Stopped before a reply was produced.':'No answer text was returned.')}</div>
-     {message.role==='assistant'&&workspaceVisuals(message.text).length>0&&<button className='hadron-v2-visual-link' onClick={()=>setVisualMessage(message.id)}>Open visual preview</button>}
+     <div className='hadron-v2-message-text'>{message.text?(isHostedChatProvider(message.provider)?message.text:workspaceVisualText(message.text)):(message.state==='running'?'':message.state==='stopped'?'Stopped before a reply was produced.':'No answer text was returned.')}</div>
+     {message.role==='assistant'&&visualsFor(message).length>0&&<button className='hadron-v2-visual-link' onClick={()=>setVisualMessage(message.id)}>Open visual preview</button>}
      {message.reference&&<span className='hadron-v2-hint'>Copied snapshot{message.reference.state==='running'?' · captured while the source was working':''}</span>}
      {message.note&&<aside className='hadron-v2-message-note'>{message.note}</aside>}
      {message.role==='assistant'&&(message.state==='running'||!!message.activity?.length)&&<details className='hadron-v2-activity'>
@@ -215,9 +217,9 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
       {!message.activity?.length?<p>Waiting for the provider to report progress.</p>:<ul>{message.activity.map((item,index)=><li key={index}>{item.time&&Number.isFinite(Date.parse(item.time))&&<time dateTime={item.time}>{new Date(item.time).toLocaleTimeString()} · </time>}{item.label}{!item.label.endsWith(item.state)?` · ${item.state}`:''}</li>)}</ul>}
      </details>}
      {message.state==='running'&&<span role='status' className='hadron-v2-working'>{chat.jobState==='unknown'?'Checking saved task…':'Working…'}</span>}
-     {(message.state==='failed'||message.role==='assistant'&&message.state==='completed'&&(isHadronIncompleteRecord(message.text)||workspaceVisuals(message.text).some(visual=>visual.error)))&&<strong role='status' className='hadron-v2-not-finished'>{message.state==='failed'&&message.id===path.at(-1)?.id&&waitingForUser?'Waiting for your answer':message.state==='failed'&&message.id===path.at(-1)?.id&&error?.startsWith('Partly done')?'Partly done':'Not finished'}</strong>}
+     {(message.state==='failed'||message.role==='assistant'&&message.state==='completed'&&(isHadronIncompleteRecord(message.text)||visualsFor(message).some(visual=>visual.error)))&&<strong role='status' className='hadron-v2-not-finished'>{message.state==='failed'&&message.id===path.at(-1)?.id&&waitingForUser?'Waiting for your answer':message.state==='failed'&&message.id===path.at(-1)?.id&&error?.startsWith('Partly done')?'Partly done':'Not finished'}</strong>}
      {message.state==='stopped'&&<strong role='status' className='hadron-v2-not-finished'>Not finished · Stopped</strong>}
-     {message.role==='assistant'&&message.state==='completed'&&message.id===path.at(-1)?.id&&!isHadronIncompleteRecord(message.text)&&!workspaceVisuals(message.text).some(visual=>visual.error)&&<strong role='status' className='hadron-v2-done'>✓ Done</strong>}
+     {message.role==='assistant'&&message.state==='completed'&&message.id===path.at(-1)?.id&&!isHadronIncompleteRecord(message.text)&&!visualsFor(message).some(visual=>visual.error)&&<strong role='status' className='hadron-v2-done'>✓ Done</strong>}
      </>}
     </article>)}
    </div>

@@ -2,6 +2,7 @@ import type {WorkspaceMessage} from './unifiedWorkspace'
 import {WORKSPACE_VISUAL_INSTRUCTION} from './workspaceVisuals'
 import {animationExcerpt,WORKSPACE_ANIMATION_INSTRUCTION} from '../../../../../shared/hadronAnimation'
 import {withSharedInstructions} from './attachmentContext'
+import {hadronProviderLabel} from '../../../../../shared/hadronProviders'
 
 const OMITTED='[Earlier conversation was reduced to fit this request. This is an excerpt, not a complete history or a summary. All originals remain saved in Hadron. Do not infer omitted details.]'
 const visualExcerpt=(text:string,keepSvg:boolean)=>text
@@ -12,7 +13,7 @@ export const workspaceHistorySize=(path:WorkspaceMessage[])=>path.reduce((size,m
 /** Bound only the transmitted copy, never saved messages or the current attachments. */
 export function workspaceHandoverContext(path:WorkspaceMessage[],current:string,agent:'a'|'b',limit=16000):string{
  if(current.length>limit)throw Error('The new attachments and instructions exceed this request’s limit. Attach a folder instead of supplying all file text.')
- const identity=(message:WorkspaceMessage)=>message.role==='assistant'&&(message.provider||message.modelName)?`[${message.agent==='both'?'Combined reply; synthesis: ':''}${message.provider==='openaichatgpt'?'ChatGPT (OpenAI)':message.provider==='claudecode'?'Claude (Anthropic)':'provider not recorded'} · ${message.modelName??'model not recorded'}] `:''
+ const identity=(message:WorkspaceMessage)=>message.role==='assistant'&&(message.provider||message.modelName)?`[${message.agent==='both'?'Combined reply; synthesis: ':''}${message.provider==='openaichatgpt'?'ChatGPT (OpenAI)':message.provider==='claudecode'?'Claude (Anthropic)':message.provider?hadronProviderLabel(message.provider):'provider not recorded'} · ${message.modelName??'model not recorded'}] `:''
  const render=(message:WorkspaceMessage,text=message.text,context=message.context)=>`${message.role==='user'?'You':message.agent==='both'?'Agents A and B':'Agent '+(message.agent??agent).toUpperCase()}: ${identity(message)}${text}${context?'\nAttached context: '+context:''}${message.note?'\nUser note: '+message.note:''}`
  const excerpt=(message:WorkspaceMessage)=>message.role==='assistant'?animationExcerpt(message.text):message.text
  const historicalContext=(context?:string)=>context?withSharedInstructions(context,'',WORKSPACE_ANIMATION_INSTRUCTION):context
