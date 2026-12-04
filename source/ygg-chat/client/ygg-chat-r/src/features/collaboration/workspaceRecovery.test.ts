@@ -2,7 +2,9 @@ import {afterEach,expect,it,vi} from 'vitest'
 import {WorkspaceSession} from './workspaceSession'
 import {observeWorkspaceJob} from './workspaceRecovery'
 import {blankWorkspaceChat} from './unifiedWorkspace'
-import {IndependentJobMissing} from './independentClient'
+import {createIndependentJobClient,IndependentJobMissing} from './independentClient'
+import {hostedChatModels} from '../../../../../shared/hadronProviders'
+vi.mock('../../utils/api',()=>({getLocalServerOrigin:async()=>'http://localhost:1234'}))
 it('unlocks an orphaned admission only after the host fences late Start, retaining saved output and the unsent draft',async()=>{
  const f=fixture();f.deps.independent.status=vi.fn(async()=>{throw new IndependentJobMissing()})
  f.deps.independent.closeUnstarted=vi.fn(async()=>true)
@@ -35,6 +37,18 @@ it('recovers saved final output without another Start and preserves the unsent q
  const f=fixture();observeWorkspaceJob(f.session,'chat',f.deps);await wait(()=>f.chat().jobState==='idle')
  expect(f.chat().messages.at(-1)?.text).toBe('Saved final answer');expect(f.chat().draft).toBe('My next unsent question');expect(f.dispatch).not.toHaveBeenCalled()
  expect(f.deps.independent.status).toHaveBeenCalledTimes(2)
+})
+it('clears a saved DeepSeek task that failed before dispatch without resending the question',async()=>{
+ const f=fixture()
+ const status={schemaVersion:1,id:'native',conversationId:'native-conversation',status:'failed',revision:2,provider:'ovhcloud',modelName:hostedChatModels.ovhcloud.id,runId:null,streamId:null}
+ const fetcher=vi.fn(async (_url:string,_init:RequestInit)=>Response.json(status))
+ vi.stubGlobal('fetch',fetcher)
+ f.deps.independent=createIndependentJobClient(async()=>'a'.repeat(64))
+ observeWorkspaceJob(f.session,'chat',f.deps);await wait(()=>f.chat().jobState==='idle')
+ expect(f.chat().messages.map(message=>message.text)).toEqual(['Saved question','Not finished — Hadron could not start this reply. Your question is saved.'])
+ expect(f.chat().draft).toBe('My next unsent question')
+ expect(fetcher.mock.calls.map(([url,init])=>[url,init.method])).toEqual(Array(2).fill(['http://localhost:1234/api/collaboration/jobs/native','GET']))
+ expect(f.dispatch).not.toHaveBeenCalled()
 })
 it('restores continuous replies into the original branch and never resumes or duplicates the topic',async()=>{
  const f=fixture('continuous')

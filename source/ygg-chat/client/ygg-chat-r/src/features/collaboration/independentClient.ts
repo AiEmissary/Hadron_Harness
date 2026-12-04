@@ -1,5 +1,6 @@
 import type { IndependentJobContext, IndependentJobContextInput, IndependentJobInput, IndependentJobStatus, IndependentJobTree, AgentConversationTree, AgentConversationNode } from '../../../../../shared/independentJobs'
 import { parseIndependentJob, parseIndependentJobContext } from '../../../../../shared/independentJobs'
+import { isHadronProvider, type HadronProvider } from '../../../../../shared/hadronProviders'
 import { getLocalServerOrigin } from '../../utils/api'
 import { consumeCollaborationStream, type CollaborationFrame } from './stream'
 import { CollaborationReplayUnavailable } from './client'
@@ -24,7 +25,7 @@ export function createIndependentJobClient(getCapability: () => Promise<string>)
   const status = (value: any, id: string, conversationId?: string): IndependentJobStatus => {
     if (value?.schemaVersion !== 1 || value.id !== id || typeof value.conversationId !== 'string' || !value.conversationId ||
       (conversationId !== undefined && value.conversationId !== conversationId) || !states.includes(value.status) ||
-      !Number.isSafeInteger(value.revision) || value.revision < 0 || !['openaichatgpt','claudecode'].includes(value.provider) ||
+      !Number.isSafeInteger(value.revision) || value.revision < 0 || !isHadronProvider(value.provider) ||
       typeof value.modelName !== 'string' || !value.modelName ||
       ![value.runId, value.streamId].every(item => item === null || (typeof item === 'string' && item.length > 0)) ||
       ((value.runId === null) !== (value.streamId === null))) throw new Error('Unsupported independent job status')
@@ -56,7 +57,7 @@ export function createIndependentJobClient(getCapability: () => Promise<string>)
       let textSize = 0
       for (const node of result.nodes) {
         if (!node || typeof node.id !== 'string' || !node.id || node.id.length > 256 || seen.has(node.id) ||
-          !['task', 'response'].includes(node.kind) || !states.includes(node.status) || !['openaichatgpt','claudecode'].includes(node.provider) ||
+          !['task', 'response'].includes(node.kind) || !states.includes(node.status) || !isHadronProvider(node.provider) ||
           ![node.jobId, node.conversationId, node.modelName].every((item: unknown) => typeof item === 'string' && !!item && item.length <= 256) ||
           typeof node.text !== 'string' || node.text.length > (node.kind === 'task' ? 16000 : 1_000_000) ||
           (node.parentId !== null && (typeof node.parentId !== 'string' || !seen.has(node.parentId) || seen.get(node.parentId)!.conversationId !== node.conversationId)) ||
@@ -77,9 +78,9 @@ export function createIndependentJobClient(getCapability: () => Promise<string>)
       return result
     },
     trashConversation:async(id:string)=>{const result=await request(id,'POST','/trash-conversation');if(result?.removed!==true||typeof result.conversationId!=='string')throw Error('Conversation could not be moved to the bin');return result},
-    editDraft: async(id:string):Promise<{schemaVersion:1;sourceJobId:string;workspace:string;slot:'a'|'b';task:string;context:string;provider:'openaichatgpt'|'claudecode';modelName:string;toolMode?:''|'web'|'build'|'project'|'agent';parent:import('../../../../../shared/independentJobs').AgentBranchParent|null}>=>{
+    editDraft: async(id:string):Promise<{schemaVersion:1;sourceJobId:string;workspace:string;slot:'a'|'b';task:string;context:string;provider:HadronProvider;modelName:string;toolMode?:''|'web'|'build'|'project'|'agent';parent:import('../../../../../shared/independentJobs').AgentBranchParent|null}>=>{
       const result=await request(id,'GET','/edit-draft')
-      if(result?.schemaVersion!==1||result.sourceJobId!==id||typeof result.workspace!=='string'||!result.workspace||!['a','b'].includes(result.slot)||typeof result.task!=='string'||result.task.length>16000||typeof result.context!=='string'||result.context.length>16000||!['openaichatgpt','claudecode'].includes(result.provider)||typeof result.modelName!=='string'||!result.modelName||(result.parent!==null&&(!result.parent||typeof result.parent.jobId!=='string'||!['task','response'].includes(result.parent.kind))))throw Error('Unsupported saved question draft')
+      if(result?.schemaVersion!==1||result.sourceJobId!==id||typeof result.workspace!=='string'||!result.workspace||!['a','b'].includes(result.slot)||typeof result.task!=='string'||result.task.length>16000||typeof result.context!=='string'||result.context.length>16000||!isHadronProvider(result.provider)||typeof result.modelName!=='string'||!result.modelName||(result.parent!==null&&(!result.parent||typeof result.parent.jobId!=='string'||!['task','response'].includes(result.parent.kind))))throw Error('Unsupported saved question draft')
       if(result.toolMode!==undefined&&!['','web','build','project','agent'].includes(result.toolMode))throw Error('Unsupported saved question tool mode')
       return result
     },

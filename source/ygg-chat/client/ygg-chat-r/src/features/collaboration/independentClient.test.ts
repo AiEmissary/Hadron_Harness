@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { createIndependentJobClient } from './independentClient'
+import { hostedChatModels } from '../../../../../shared/hadronProviders'
 vi.mock('../../utils/api', () => ({ getLocalServerOrigin: async () => 'http://localhost:1234' }))
 afterEach(() => vi.unstubAllGlobals())
 it('opens saved project entries with an authenticated read and rejects mismatched navigation', async () => {
@@ -34,6 +35,25 @@ it('keeps job requests scoped and never launches while reading or stopping', asy
     'http://localhost:1234/api/collaboration/jobs', 'http://localhost:1234/api/collaboration/jobs/a', 'http://localhost:1234/api/collaboration/jobs/a/stop',
   ])
   expect(JSON.parse((fetcher.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)).toEqual(input)
+})
+it.each(['ovhcloud', 'groq'] as const)('accepts %s status and saved questions through the independent chat client', async provider => {
+  const modelName = hostedChatModels[provider].id
+  const job = { ...input, provider, modelName }
+  const running = { ...state, provider, modelName }
+  const question = { id: 'question', jobId: job.id, conversationId: job.conversationId, kind: 'task', parentId: null, status: 'completed', provider, modelName, text: job.task }
+  const recoveredDraft = { schemaVersion: 1, sourceJobId: job.id, workspace: 'source', slot: 'a', task: job.task, context: '', provider, modelName, toolMode: '', parent: null }
+  const fetcher = vi.fn()
+    .mockImplementationOnce(async () => Response.json(running, { status: 202 }))
+    .mockImplementationOnce(async () => Response.json({ ...running, status: 'completed', revision: 2 }))
+    .mockImplementationOnce(async () => Response.json({ schemaVersion: 1, sourceConversationId: 'source', slot: 'a', nodes: [question] }))
+    .mockImplementationOnce(async () => Response.json(recoveredDraft))
+  vi.stubGlobal('fetch', fetcher)
+  const client = createIndependentJobClient(async () => 'a'.repeat(64))
+  expect(await client.start(job)).toEqual(running)
+  expect(await client.status(job.id)).toMatchObject({ provider, status: 'completed' })
+  expect((await client.workspace('source', 'a')).nodes).toEqual([question])
+  expect(await client.editDraft(job.id)).toEqual(recoveredDraft)
+  expect(fetcher.mock.calls.map(([, init]) => init.method)).toEqual(['POST', 'GET', 'GET', 'GET'])
 })
 it('rejects mismatched replies, invalid authority and unknown delivery without retry', async () => {
   const fetcher = vi.fn(async () => new Response(JSON.stringify({ ...state, id: 'b' })))

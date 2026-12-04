@@ -2585,8 +2585,8 @@
     "source/ygg-chat/client/ygg-chat-r/src/features/collaboration/hadronPalettes.ts": "cd6b2cfb104f0fad1befbb0a2842c1b03403b4200375b594231f6269dd97cf1a",
     "source/ygg-chat/client/ygg-chat-r/src/features/collaboration/hadronTextAppearance.test.ts": "85a8e79a67a91f1a8ecccb3b7e18c2e0cbcce856af0e14fcbcb7ae6d50526bb4",
     "source/ygg-chat/client/ygg-chat-r/src/features/collaboration/hadronTextAppearance.ts": "d600fc89633b8a184953cc80c4d565c86514a3e6396cca2989b268d1edcfa36d",
-    "source/ygg-chat/client/ygg-chat-r/src/features/collaboration/independentClient.test.ts": "6c148aa47980883c2634619c37b80bc1a5bc4fd4d9c9375bc75b7f28b53ba6ae",
-    "source/ygg-chat/client/ygg-chat-r/src/features/collaboration/independentClient.ts": "3d120416c159724c875d83b056ca6f1690733ab63568258f93fa69ea300aae6a",
+    "source/ygg-chat/client/ygg-chat-r/src/features/collaboration/independentClient.test.ts": "6c86ed7777392d557c2f178d37e1bee5a8967722352bfcc078b2343f72956486",
+    "source/ygg-chat/client/ygg-chat-r/src/features/collaboration/independentClient.ts": "331c965920e7e42b7471e0c5a50c33e347f61395d11ec6bb073dd8b032f7595d",
     "source/ygg-chat/client/ygg-chat-r/src/features/collaboration/independentJobController.test.ts": "236b502f75c3ae60960d34d8961354ad2d2b8286d9c5263144929b6dbe1e2b7f",
     "source/ygg-chat/client/ygg-chat-r/src/features/collaboration/independentJobController.ts": "b3e30ee541f1874135f5986ec329e9106675cdb90c94c08c4aad945274454334",
     "source/ygg-chat/client/ygg-chat-r/src/features/collaboration/journal.ts": "3f2777245ac52650c1a565a82f58be77a263eddc5987a73cc3c577e4409c66e7",
@@ -2641,7 +2641,7 @@
     "source/ygg-chat/client/ygg-chat-r/src/features/collaboration/workspaceMove.ts": "03d396cc219bb1e675e0893c1cc7e942ff5bc5731efd8c79d4c7b166ba298d93",
     "source/ygg-chat/client/ygg-chat-r/src/features/collaboration/workspacePersistence.test.ts": "d2c81b4c8f3741c067eb14d2e45a20873442989ce424e3b08094f6af78637282",
     "source/ygg-chat/client/ygg-chat-r/src/features/collaboration/workspacePersistence.ts": "a0798c7363df13856adf18b8e349c72ad331b1e6c753ee7dd8f1bf68ba5e4041",
-    "source/ygg-chat/client/ygg-chat-r/src/features/collaboration/workspaceRecovery.test.ts": "eb207b43755714176364a16c7426ddd1980494f98f961cded1d828aabcad81cf",
+    "source/ygg-chat/client/ygg-chat-r/src/features/collaboration/workspaceRecovery.test.ts": "2d6170da5c5006bf8ac97ddfe7c95322c2bff92284e8be25159fbcb775bb6244",
     "source/ygg-chat/client/ygg-chat-r/src/features/collaboration/workspaceRecovery.ts": "21641ec7f64ea6e9a2c3118408545c0aa939efee780456dcb35c30d27639f905",
     "source/ygg-chat/client/ygg-chat-r/src/features/collaboration/workspaceRunner.test.ts": "8ca46be5bd7b92acb19f01681bdb43245f04676b6fafd01fa61522715e23b423",
     "source/ygg-chat/client/ygg-chat-r/src/features/collaboration/workspaceRunner.ts": "a109ee7e33146193e29956567799d9e66da2c88020b92028d1b171b95ce0caa1",
@@ -2924,6 +2924,6 @@
   },
   "product": "Hadron Harness",
   "scope": "Committed application sources and build materials; local account settings and personal data excluded",
-  "sourceRevision": "b0efc55a6ce3e7e38e24e3cbf13e0e9e094e156f",
+  "sourceRevision": "5ed9134ba9a776eee2f7bd3289dc3c5464904bc0",
   "version": "6.0.10"
 }
