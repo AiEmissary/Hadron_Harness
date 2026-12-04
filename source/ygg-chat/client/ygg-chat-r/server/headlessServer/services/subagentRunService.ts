@@ -1,5 +1,6 @@
 import {helperHost,type HelperAssignment} from '../../hadronTools/helperHost.js'
 import {hadronIncompleteMessage} from '../../../../../shared/hadronWorkOutcome.js'
+import { hostedChatModels, isHostedChatProvider, isSubscriptionProvider } from '../../../../../shared/hadronProviders.js'
 import { assertLegacyExecutionAllowed } from '../../hadronTools/executionGate.js'
 import type {
   HeadlessStreamEvent,
@@ -252,9 +253,15 @@ export class SubagentRunService {
     admission?: DetachedSpawnAdmission
   ): Promise<{ handle: string | null; runId: string; streamId: string }> {
     admission?.signal.throwIfAborted()
+    const provider = request.provider
+    const hostedChat = isHostedChatProvider(provider)
+    if (hostedChat && (!admission || admission.toolSession || admission.helpers || !request.userId ||
+      request.images?.length || request.accessToken || request.modelName !== hostedChatModels[provider].id)) {
+      throw new Error('Hosted models require individual text chat')
+    }
     // Fail closed at this trusted seam as well as at the Hadron caller. No route
     // or generic subagent tool can opt into or rewrite these controls.
-    if (admission && (admission.toolPolicy !== 'none' || !['openaichatgpt','claudecode'].includes(request.provider??'') ||
+    if (admission && (admission.toolPolicy !== 'none' || !(hostedChat || isSubscriptionProvider(provider)) ||
       request.autoApprove !== false || request.fullAccess === true || request.lineageId || request.rootPath ||
       request.operationMode !== 'plan' || !Array.isArray(request.tools) || request.tools.length)) {
       throw new Error('Invalid tool-free detached admission')

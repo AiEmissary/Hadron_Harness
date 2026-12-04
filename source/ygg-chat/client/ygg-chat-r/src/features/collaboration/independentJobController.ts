@@ -102,7 +102,13 @@ export class IndependentJobController {
           if (this.disposed) return
           if (saved.id !== id || saved.status !== status.status) throw new Error('Job output mismatch')
           this.loadedTranscript = true; this.update({ text: saved.text, outputComplete: true })
-        } else { this.loadedTranscript = true; this.update({ outputComplete: true }) }
+        } else {
+          this.loadedTranscript = true
+          this.update({
+            outputComplete: true,
+            error: status.status === 'failed' ? 'Hadron could not start this reply. Your question is saved.' : null,
+          })
+        }
       }
       this.schedule()
     } catch(error) {

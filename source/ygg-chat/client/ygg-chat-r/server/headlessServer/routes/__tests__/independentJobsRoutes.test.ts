@@ -8,7 +8,10 @@ import { IndependentJobService } from '../../services/collaboration/independentJ
 import { registerIndependentJobsRoutes } from '../independentJobsRoutes.js'
 import { IndependentJobContexts } from '../../services/collaboration/independentJobContexts.js'
 import { RunSessionRegistry } from '../../services/runSessionRegistry.js'
-import type { ProviderRouter } from '../../services/providerRouter.js'
+import { ProviderRouter } from '../../services/providerRouter.js'
+import { desktopCollaborationHost } from '../../services/collaboration/desktopHost.js'
+import { generateHostedTextChat } from '../../providers/hostedTextChat.js'
+import { hostedChatModels, isHostedChatProvider } from '../../../../../../shared/hadronProviders.js'
 import { AgentJobJournal } from '../../services/collaboration/agentJobJournal.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import path from 'node:path'
@@ -31,6 +34,7 @@ beforeEach(async () => {
   f.db.exec('CREATE TABLE streaming_runs (stream_id TEXT PRIMARY KEY)'); createIndependentJobsSchema(f.db)
   jobs = new IndependentJobsRepo(f.db); streams = new RunSessionRegistry({ isCollaborationStream: id => jobs.ownsStreamId(id) })
   service = new IndependentJobService({ jobs, agents: f.agents, runs: f.runs, allowedModels: new Set(['model']), journal: new AgentJobJournal(journalDirectory),
+    admitModel: (provider, model) => isHostedChatProvider(provider) ? model === hostedChatModels[provider].id : provider === 'openaichatgpt' && model === 'model',
     authorize: owner => { if (owner !== 'owner' || !access) throw new Error('denied') } })
   const second = f.messages.createMessage({ conversationId: 'other', parentId: null, role: 'user', content: 'B anchor' })
   a = { schemaVersion: 1, id: 'a', conversationId: 'c1', anchorMessageId: f.anchor.id, task: 'Private A', context: 'File A', provider: 'openaichatgpt', modelName: 'model' }
@@ -67,6 +71,27 @@ it('admits independently, deduplicates, and Stop A leaves B and its output untou
   await vi.waitFor(() => expect(service.status('owner','b')?.status).toBe('completed'))
   expect((await request('/b/transcript')).body).toMatchObject({ id: 'b', text: 'Private output', verified: false })
   expect(generate).toHaveBeenCalledTimes(2)
+})
+
+it.each(['ovhcloud', 'groq'] as const)('completes an admitted %s text job through the desktop provider route', async provider => {
+  const model = hostedChatModels[provider]
+  const router = new ProviderRouter()
+  const text = 'A reply through the real hosted chat adapter'
+  const transport = vi.fn<typeof fetch>().mockResolvedValue(new Response(
+    'data: ' + JSON.stringify({ choices: [{ delta: { content: text } }] }) + '\n\ndata: [DONE]\n\n',
+    { headers: { 'content-type': 'text/event-stream' } },
+  ))
+  desktopCollaborationHost.installHostedChat((route, input, emit) => generateHostedTextChat(route, input, async () => 'fixture-key', emit, transport))
+  generate.mockImplementationOnce((route, input, emit) => router.generate(route, input, emit))
+  const job = { ...a, provider, modelName: model.id }
+  expect((await request('', 'POST', { ...job, toolMode: 'web' })).status).toBe(400)
+  expect((await request('', 'POST', job)).status).toBe(202)
+  await vi.waitFor(() => expect(service.status('owner', 'a')?.status).toBe('completed'))
+  expect((await request('/a/transcript')).body).toMatchObject({ id: 'a', text })
+  expect(transport).toHaveBeenCalledTimes(1)
+  const payload = JSON.parse(transport.mock.calls[0][1]?.body as string)
+  expect(payload).toMatchObject({ model: model.id, stream: true })
+  expect(payload).not.toHaveProperty('tools')
 })
 it('rejects missing/wrong owner, revoked workspace, unsupported authority/model and disabled access', async () => {
   expect((await request('', 'POST', a, null)).status).toBe(401)
