@@ -81,6 +81,20 @@ it('keeps images on their message and selected branch, retains them for follow-u
  await f.runner.send();expect(f.request().images).toBeUndefined();expect(JSON.stringify(f.request())).not.toContain(fixtureImage.dataUrl)
 })
 
+it('sends a picture without a caption and preserves it when the selected provider supports text only',async()=>{
+ const f=fixture()
+ f.deps.dispatch({type:'draft',chatId:'a',text:''})
+ f.deps.dispatch({type:'attachments',chatId:'a',files:[{id:fixtureImage.id,name:fixtureImage.name,text:'',image:fixtureImage}]})
+ f.deps.dispatch({type:'configure',chatId:'a',models:{a:{provider:'ovhcloud',modelName:'DeepSeek-V4.1-Flash-1017'}}})
+ await expect(f.runner.send()).rejects.toThrow('Choose ChatGPT or Claude')
+ expect(f.deps.transport.create).not.toHaveBeenCalled()
+ expect(f.state().chats.a.attachments).toHaveLength(1)
+ f.deps.dispatch({type:'configure',chatId:'a',models:{a:{provider:'openaichatgpt',modelName:'model'}}})
+ await f.runner.send()
+ expect(f.request()).toMatchObject({images:[fixtureImage],question:{text:'Please describe the attached picture.',images:[fixtureImage]}})
+ expect(f.state().chats.a.attachments).toEqual([])
+})
+
 const runners:WorkspaceRunner[]=[]
 it.each(['individual','together','continuous'] as const)('branches a question as an alternative in %s mode without repeating it or using later replies',async workType=>{
  const f=fixture()

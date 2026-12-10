@@ -1,7 +1,7 @@
-import {useEffect,useRef,useState,type ReactNode} from 'react'
+import {useEffect,useRef,useState,type ClipboardEvent,type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
 import {isHadronIncompleteRecord,HADRON_NEEDS_USER_PREFIX} from '../../../../../shared/hadronWorkOutcome'
-import {ArrowDown,ArrowUp,Copy,GitBranch,MessageSquare,MoreHorizontal,Paperclip,Pencil,Share2,Square,Trash2} from 'lucide-react'
+import {ArrowDown,ArrowUp,Copy,GitBranch,MessageSquare,MoreHorizontal,Paperclip,Pencil,Share2,Square,Trash2,X} from 'lucide-react'
 import type {ParticipantOption} from '../../features/collaboration/setup'
 import {workspaceTranscriptPath,type WorkspaceChat,type WorkspaceMessage} from '../../features/collaboration/unifiedWorkspace'
 import {layoutAgentBranches} from '../../features/collaboration/agentConversation'
@@ -12,6 +12,7 @@ import {workspaceVisuals,workspaceVisualText} from '../../features/collaboration
 import {isHostedChatProvider} from '../../../../../shared/hadronProviders'
 import {WorkspaceVisualPreview} from './WorkspaceVisualPreview'
 import {ANIMATION_CHECK_PREFIX} from '../../../../../shared/hadronAnimation'
+import {clipboardPictures} from '../../features/collaboration/attachments'
 
 export type MessageAction='copy'|'edit'|'branch'|'delete'|'copy-to'|'move-to'|'copy-new'|'move-new'|'note'|'info'
 export type MessageExcerpts=Record<string,{start:number;end:number;text:string}>
@@ -22,6 +23,7 @@ export interface UnifiedChatSurfaceProps {
  /** Present only when the chat is idle with a connected agent: sends a rendered animation check beneath an answer. */
  onCheckAnimation?(messageId:string,text:string,image:import('../../../../../shared/hadronImages').HadronImage):Promise<boolean>;
  onDraft(text:string):void;onSend():void;onStop():void;
+ onPastePictures?(files:File[]):void;
  onContinueWhen?:WorkspaceMenuProps['onContinueWhen'];onCancelContinuation?():void;
  onConfigure:WorkspaceMenuProps['onConfigure'];onFile():void;onFolder(mode?:'add'|'replace'):void;onRemoveFolder?(index?:number):void;
  onRemoveFile?(id:string):void;onLatest(id?:string):void;
@@ -32,6 +34,14 @@ const colorAt=(index:number)=>['#2869e6','#268ed9','#12aab0','#56ad59','#c1b929'
 /** One transcript/composer/tree surface for all work types and permissions. */
 export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
  const {chat,providers,connections,help,reasoningControl,error,canSend,onDraft,onSend,onStop,onConfigure,onFile,onFolder,onSelect,onMessageAction,onScroll}=props
+ const pictures=chat.attachments?.flatMap(file=>file.image?[file.image]:[])??[]
+ const paste=(event:ClipboardEvent<HTMLTextAreaElement>)=>{
+  if(!props.onPastePictures)return
+  const files=clipboardPictures(event.clipboardData)
+  if(!files.length)return
+  event.preventDefault()
+  props.onPastePictures(files)
+ }
  const [menu,setMenu]=useState(false),[attachments,setAttachments]=useState(false),[more,setMore]=useState<string|null>(null)
  const [visualMessage,setVisualMessage]=useState<string|null>(null),[freshVisual,setFreshVisual]=useState<string|null>(null)
  const visualsFor=(message?:WorkspaceMessage)=>isHostedChatProvider(message?.provider)?[]:workspaceVisuals(message?.text??'')
@@ -230,7 +240,10 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
     {chat.continuation&&<p role='status' className='hadron-v2-hint'>{chat.continuation.status==='attention'?'Continuation needs attention · '+chat.continuation.message:chat.continuation.status==='dispatching'?'Continuing the saved task…':`Waiting to continue · next attempt ${new Date(chat.continuation.nextAt).toLocaleString()}. Manage in the three-dot pop-up.`}</p>}
     {chat.folder&&(chat.folder.paths??[chat.folder.label]).map(folder=><p key={folder} className='hadron-v2-folder' title={folder}>{folder}</p>)}
     {!chat.folder&&chat.permission==='agent'&&<p className='hadron-v2-hint'>No folder attached · questions use Chat permissions. Attach a folder when you want file or coding work.</p>}
-    <textarea ref={input} aria-label='Message' placeholder='Type your message…' value={chat.draft} onChange={event=>onDraft(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();if(canSend)onSend()}}}/>
+    {pictures.length>0&&<div className='hadron-v2-composer-pictures' role='group' aria-label='Attached pictures'>
+     {pictures.map(picture=><button key={picture.id} type='button' title={picture.name} aria-label={`Remove picture ${picture.name}`} disabled={!props.onRemoveFile} onClick={()=>props.onRemoveFile?.(picture.id)}><img className='hadron-v2-image-thumbnail' src={picture.dataUrl} alt=''/><X size={14} aria-hidden/></button>)}
+    </div>}
+    <textarea ref={input} aria-label='Message' placeholder='Type your message…' value={chat.draft} onChange={event=>onDraft(event.target.value)} onPaste={paste} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();if(canSend)onSend()}}}/>
     <div className='hadron-v2-toolbar'>
      <button className='hadron-v2-model-strip' aria-label='Agent and model setup' onClick={()=>setMenu(current=>!current)} data-workspace-menu-toggle>{labels}</button>
      <div className='hadron-v2-toolbar-actions'>

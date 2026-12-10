@@ -111,6 +111,10 @@ body.hadron-app .hadron-desktop-workspace .hadron-v2-tree-node:not(:disabled):no
 
 .hadron-v2-attached-image{display:inline-block;max-width:min(100%,320px);max-height:240px;object-fit:contain;border-radius:12px;margin:8px 12px 8px 0}
 .hadron-v2-image-thumbnail{width:48px;height:48px;object-fit:contain;border-radius:6px;margin-right:8px}
+.hadron-v2-composer-pictures{display:flex;flex-wrap:wrap;gap:6px;max-height:110px;overflow:auto;margin-bottom:6px}
+.hadron-v2-composer-pictures>button{display:inline-flex;align-items:center;gap:4px;padding:4px 6px;border-radius:8px;background:var(--hp-soft,#f1f4f7)}
+.hadron-v2-composer-pictures .hadron-v2-image-thumbnail{margin:0}
+html.dark .hadron-v2-composer-pictures>button{background:var(--hp-dark-soft,#2c343d)}
 
 .hadron-v2-attachment-menu{max-height:min(65vh,420px);max-width:min(560px,85vw);overflow:auto}.hadron-v2-attachment-menu button{overflow-wrap:anywhere}
 .hadron-v2-animation{flex:1;width:100%;min-height:180px;border:0;background:var(--hp-soft,#edf2f7)}

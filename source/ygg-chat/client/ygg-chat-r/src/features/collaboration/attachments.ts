@@ -8,8 +8,24 @@ export const PICTURE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.g
 export const SHARED_ATTACHMENT_MAX_COUNT = 20
 export const SHARED_FILE_ACCEPT = '.jpg,.jpeg,.png,.webp,.gif,.bmp,.mp4,.webm,.mov,.m4v,.pdf,.docx,.doc,.txt,.md,.markdown,.csv,.ts,.tsx,.js,.jsx,.mjs,.cjs,.json,.jsonl,.py,.html,.css,.scss,.xml,.yaml,.yml,.toml,.ini,.log,.sql,.rs,.go,.java,.c,.h,.cpp,.hpp,.cs,.sh,.ps1,.r'
 const extensions = new Set(SHARED_FILE_ACCEPT.split(','))
+const pictureExtensionsByMime = new Map([
+  ['image/jpeg', '.jpeg'], ['image/png', '.png'], ['image/webp', '.webp'],
+  ['image/gif', '.gif'], ['image/bmp', '.bmp'], ['image/x-ms-bmp', '.bmp'],
+])
 
-/** Read only files explicitly picked by the user. No paths, disk scanning or HTTP upload. */
+export function clipboardPictures(clipboard: Pick<DataTransfer, 'items' | 'files'>): File[] {
+  const files = Array.from(clipboard.items, item => item.kind === 'file' ? item.getAsFile() : null)
+    .filter((file): file is File => file !== null)
+  return (files.length ? files : Array.from(clipboard.files)).flatMap(file => {
+    const extension = file.name.match(/\.[^.]+$/)?.[0].toLowerCase() ?? ''
+    const pictureExtension = pictureExtensionsByMime.get(file.type)
+    if (!pictureExtension) return !file.type && PICTURE_EXTENSIONS.has(extension) ? [file] : []
+    if (extension === pictureExtension || (extension === '.jpg' && pictureExtension === '.jpeg')) return [file]
+    return [new File([file], 'Pasted picture' + pictureExtension, { type: file.type, lastModified: file.lastModified })]
+  })
+}
+
+/** Read only files explicitly selected or pasted by the user. No paths, disk scanning or HTTP upload. */
 export async function readSharedFiles(files: readonly File[], existing: readonly SharedAttachment[] = []): Promise<SharedAttachment[]> {
   if (files.length + existing.length > SHARED_ATTACHMENT_MAX_COUNT) throw new Error(`Choose up to ${SHARED_ATTACHMENT_MAX_COUNT} files.`)
   const prepared = await Promise.all(files.map(async (file): Promise<SharedAttachment | SharedAttachment[]> => {

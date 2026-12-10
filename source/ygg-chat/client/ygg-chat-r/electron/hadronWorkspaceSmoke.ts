@@ -29,6 +29,10 @@ HadronCodexRuntime.prototype.generate=async function(input,emit){
  requests++
  if(process.env.HADRON_WORKSPACE_HISTORY_ONLY==='1')throw Error('A history read attempted inference')
  const packet=continuousFixturePacket(input.userContent)
+ if(process.env.HADRON_WORKSPACE_PASTE_PICTURE==='1'){
+  if(packet.task!=='Please describe the attached picture.'||input.images?.length!==1||!input.images[0].dataUrl.startsWith('data:image/jpeg;base64,'))throw Error('The pasted image did not reach the selected provider as a prepared JPEG')
+  return {content:'Pasted picture received.'}
+ }
  if(process.env.HADRON_WORKSPACE_LONG_INPUT==='1'&&packet.kind==='continuous_memory'){
   if(input.hadronToolSession||input.tools?.length)throw Error('Input condensation received tools')
   longInputReceipts.memory++;return {content:'Condensed source LONG_PASTED_REPORT: compare all evidence, preserve units and uncertainties; no trading or coding was requested.'}
@@ -88,7 +92,7 @@ app.on('browser-window-created',(_event,window)=>{
  window.webContents.once('did-finish-load',()=>{
   void (async()=>{
    const run=(code:string)=>window.webContents.executeJavaScript(code)
-   const audit=async(consensus=false,longInput=false,outcomes=false)=>{
+   const audit=async(consensus=false,longInput=false,outcomes=false,pastePicture=false)=>{
     const continuousEnd=consensus?'Consensus reached — both agents agree on this conclusion.':'Agent b turn 100: fixture peer reply.'
     const wait=async(test:()=>boolean)=>{for(let i=0;i<1200;i++){if(test())return;await new Promise(resolve=>setTimeout(resolve,50))}throw Error('Timed out: '+test)}
     const button=(label:string)=>Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(element=>element.textContent?.trim()===label)
@@ -101,6 +105,32 @@ app.on('browser-window-created',(_event,window)=>{
     if(document.querySelectorAll('textarea').length!==1)throw Error('Expected one composer')
     const route=location.hash
     await setup();await wait(()=>!!document.querySelector('select[aria-label="Agent A provider"] option[value="openaichatgpt"]'))
+    if(pastePicture){
+     set('Agent A provider','openaichatgpt')
+     await wait(()=>!!document.querySelector('select[aria-label="Agent A model"] option[value="fixture-model"]'))
+     set('Agent A model','fixture-model');button('Chat')!.click()
+     document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+     const composer=document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!
+     type('Unsent caption')
+     const plain=new DataTransfer();plain.setData('text/plain','Copied words')
+     if(!composer.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:plain})))throw Error('Normal text paste was intercepted')
+     const canvas=document.createElement('canvas');canvas.width=80;canvas.height=60
+     const context=canvas.getContext('2d')!;context.fillStyle='red';context.fillRect(0,0,80,60)
+     const png=await new Promise<Blob>(resolve=>canvas.toBlob(blob=>resolve(blob!),'image/png'))
+     const paste=(name:string)=>{
+      const transfer=new DataTransfer();transfer.items.add(new File([png],name,{type:'image/png'}))
+      if(composer.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:transfer})))throw Error('Image paste did not use the attachment handler')
+     }
+     const previews=()=>document.querySelectorAll<HTMLButtonElement>('[aria-label="Attached pictures"] button')
+     paste('Snipping Tool capture.png');await wait(()=>previews().length===1&&!previews()[0].disabled)
+     if(composer.value!=='Unsent caption')throw Error('Pasting an image changed the existing draft')
+     paste('');await wait(()=>previews().length===2&&!previews()[1].disabled)
+     previews()[0].click();await wait(()=>previews().length===1)
+     if(previews()[0].getAttribute('aria-label')!=='Remove picture Pasted picture.png')throw Error('Removing the first picture did not preserve the second')
+     await send('');await wait(()=>document.querySelector('.hadron-v2-transcript')?.textContent?.includes('Pasted picture received.')===true)
+     if(previews().length||!document.querySelector('article img.hadron-v2-attached-image'))throw Error('The submitted picture did not move from the composer to the chat')
+     return {pastedPictures:true,draftPreserved:true,textPasteUnchanged:true,pictureOnlyMessage:true}
+    }
     set('Agent A provider','openaichatgpt');await wait(()=>!!document.querySelector('select[aria-label="Agent A model"] option[value="fixture-model"]'));set('Agent A model','fixture-model');button('Agent')!.click();await wait(()=>!!document.querySelector('[aria-label="Provider allowance"]')?.textContent?.includes('80% remaining'))
     document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
     document.querySelector<HTMLButtonElement>('button[aria-label="Attach file or folder"]')!.click();await wait(()=>!!button('Attach folder'));button('Attach folder')!.click()
@@ -167,7 +197,13 @@ app.on('browser-window-created',(_event,window)=>{
     if(!result.oneComposer||!result.treeNodes||requests)throw Error('Cloned history or inference-free opening failed')
     fs.writeFileSync(path.join(profile,'workspace-result.json'),JSON.stringify({success:true,clonedSavedHistory:true,...result,syntheticProviderRequests:requests,realProviderRequests:0,isolatedProfile:profile},null,2));clearTimeout(watchdog);app.exit(0);return
    }
-   const result=await run(`(${audit.toString()})(${process.env.HADRON_WORKSPACE_CONSENSUS_ONLY==='1'},${process.env.HADRON_WORKSPACE_LONG_INPUT==='1'},${process.env.HADRON_WORKSPACE_OUTCOME==='1'})`)
+   const pastePicture=process.env.HADRON_WORKSPACE_PASTE_PICTURE==='1'
+   const result=await run(`(${audit.toString()})(${process.env.HADRON_WORKSPACE_CONSENSUS_ONLY==='1'},${process.env.HADRON_WORKSPACE_LONG_INPUT==='1'},${process.env.HADRON_WORKSPACE_OUTCOME==='1'},${pastePicture})`)
+   if(pastePicture){
+    if(requests!==1)throw Error('Expected one synthetic provider request after explicit Send')
+    fs.writeFileSync(path.join(profile,'workspace-result.json'),JSON.stringify({success:true,...result,syntheticProviderRequests:requests,realProviderRequests:0},null,2))
+    clearTimeout(watchdog);app.exit(0);return
+   }
    if(result.continuousConsensus&&process.env.HADRON_WORKSPACE_LONG_INPUT!=='1'&&requests!==9)throw Error('Consensus did not stop after two replies')
    if(process.env.HADRON_WORKSPACE_LONG_INPUT==='1'&&(longInputReceipts.attached!==2||longInputReceipts.pasted!==2||!longInputReceipts.memory))throw Error('Missing long input provider receipts: '+JSON.stringify(longInputReceipts))
    if(process.env.HADRON_WORKSPACE_OUTCOME==='1'&&(outcomeReceipts.partial!==1||outcomeReceipts.unconfirmed!==1||outcomeReceipts.reportAttempts!==3||outcomeReceipts.progress!==1||outcomeReceipts.progressReports!==2))throw Error('Missing outcome receipts: '+JSON.stringify(outcomeReceipts))

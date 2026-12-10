@@ -45,7 +45,9 @@ export class WorkspaceRunner {
  async send(branch?:{chatId:string;messageId:string;text:string},followUp?:{chatId:string;parentId:string;text:string;images:HadronImage[]},resume?:{chatId:string;parentId:string;id:string;compact:boolean;maxTurns:number}):Promise<void>{
   if(this.disposed)throw Error('Workspace is closed')
   const state=this.deps.getState(),chat=state.chats[branch?.chatId??followUp?.chatId??resume?.chatId??state.activeChatId]
-  const text=branch?.text??followUp?.text??(resume?'Continue the unfinished task from the saved work above. Check existing files and operation receipts first; preserve completed work and continue only what remains. Do not repeat completed operations just to recreate their output. '+(resume.compact?'Use this fresh, shorter handover because the earlier request reached its context limit.':'The user authorised this continuation after waiting for provider credits or limits.') :chat?.draft)
+  const draftPictures=!branch&&!followUp&&!resume?chat?.attachments?.flatMap(file=>file.image?[file.image]:[])??[]:[]
+  const draft=chat?.draft.trim()?chat.draft:draftPictures.length?'Please describe the attached picture'+(draftPictures.length===1?'.':'s.'):chat?.draft
+  const text=branch?.text??followUp?.text??(resume?'Continue the unfinished task from the saved work above. Check existing files and operation receipts first; preserve completed work and continue only what remains. Do not repeat completed operations just to recreate their output. '+(resume.compact?'Use this fresh, shorter handover because the earlier request reached its context limit.':'The user authorised this continuation after waiting for provider credits or limits.') :draft)
   if(resume&&!chat?.messages.some(message=>message.id===resume.parentId&&message.role==='assistant'&&message.state==='failed'))throw Error('The unfinished answer is no longer available')
   if(followUp&&!chat?.messages.some(message=>message.id===followUp.parentId&&message.role==='assistant'&&message.state==='completed'))throw Error('The answer to check is no longer available')
   if(!chat||!text?.trim())throw Error('Write a message first')
@@ -56,6 +58,7 @@ export class WorkspaceRunner {
   if(agents.some(agent=>!chat.models[agent]?.provider||!chat.models[agent]?.modelName))throw Error('Choose an agent provider and model in the pop-up')
   const hostedText=agents.some(agent=>isHostedChatProvider(chat.models[agent]?.provider))
   if(hostedText&&(chat.workType!=='individual'||chat.permission!=='chat'||followUp))throw Error('Choose an individual Chat to use this provider')
+  if(hostedText&&draftPictures.length)throw Error('Choose ChatGPT or Claude to send the attached pictures.')
   if(Object.values(state.chats).some(other=>other.id!==chat.id&&other.jobState!=='idle'&&(other.workType!=='individual'||chat.workType!=='individual'||other.agent===chat.agent)))throw Error('One of these agents already has work in progress')
   // Large documents belong to the chat, so branches and follow-ups keep them; pictures and short files stay with their own message.
   const searchable=hostedText?[]:(chat.attachments??[]).filter(file=>file.searchable)
@@ -83,7 +86,7 @@ export class WorkspaceRunner {
    // The skill library is optional: the user's own documents and the current scene keep the limited document slots.
    if(documents.length<HADRON_DOCUMENT_MAX_COUNT&&!documents.some(document=>document.name===ANIMATION_SKILLS_DOCUMENT_NAME))documents.splice(currentAnimation?documents.length-1:documents.length,0,{name:ANIMATION_SKILLS_DOCUMENT_NAME,text:animationSkillsText()})
   }
-  const attached=hostedText?[]:parseHadronImages(followUp?followUp.images:resume?[]:branch?(source?.role==='user'?source.images:[]) : (chat.attachments??[]).flatMap(file=>file.image?[file.image]:[]))
+  const attached=hostedText?[]:parseHadronImages(followUp?followUp.images:branch&&source?.role==='user'?source.images:draftPictures)
   if(attached.length)question.images=attached
   // A Hadron animation-check picture belongs to its own check only; earlier ones would mislead later requests and use up the picture limit.
   const images=hostedText?[]:parseHadronImages([...new Map([...path.flatMap(message=>message.role==='user'&&message.text.startsWith(ANIMATION_CHECK_PREFIX)?[]:message.images??[]),...attached].map(image=>[image.id,image])).values()])

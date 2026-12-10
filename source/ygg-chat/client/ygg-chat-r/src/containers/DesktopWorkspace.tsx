@@ -18,6 +18,7 @@ import {SubscriptionConnections} from '../components/CollaborationPanel/Subscrip
 import {hostedChatConnectionChanged} from '../components/UnifiedWorkspace/HostedChatConnections'
 import {hostedChatModels} from '../../../../shared/hadronProviders'
 import {AttachmentPicker} from '../components/CollaborationPanel/AttachmentPicker'
+import {readSharedFiles,SHARED_ATTACHMENT_MAX_COUNT} from '../features/collaboration/attachments'
 import type {MessageAction,MessageExcerpts} from '../components/UnifiedWorkspace/UnifiedChatSurface'
 
 // Navigation detaches the viewer, not the task. Registries are scoped to the
@@ -42,10 +43,26 @@ export default function DesktopWorkspace(){
 }
 function DesktopConversation({runtime}:{runtime:DesktopWorkspaceRuntime}){
  const queries=useQueryClient(),picker=useRef<HTMLInputElement>(null),pickingChat=useRef<string|null>(null)
+ const attachmentBusy=useRef(false)
  const [providers,setProviders]=useState<ParticipantOption[]>([]),[filesBusy,setFilesBusy]=useState(false),[revision,setRevision]=useState(0)
  const [destination,setDestination]=useState<{selection:ConversationSelection;move:boolean;newChat:boolean;projects:SelectionProject[];id:string}|null>(null)
  const [textDialog,setTextDialog]=useState<{title:string;initial:string;readOnly?:boolean;save?:(text:string)=>Promise<void>}|null>(null)
  const [attachmentChat,setAttachmentChat]=useState<WorkspaceChat|null>(null)
+ const setAttachmentBusy=(busy:boolean)=>{attachmentBusy.current=busy;setFilesBusy(busy)}
+ const pastePictures=async(chat:WorkspaceChat,files:File[])=>{
+  if(attachmentBusy.current)throw Error('Finish preparing the current attachments, then paste again.')
+  const session=runtime.session
+  const existing=session.getSnapshot().state.chats[chat.id]?.attachments??[]
+  setAttachmentBusy(true)
+  try{
+   const pictures=(await readSharedFiles(files,existing)).slice(existing.length)
+   const current=session.getSnapshot().state.chats[chat.id]
+   if(!current)return
+   const next=[...(current.attachments??[]),...pictures]
+   if(next.length>SHARED_ATTACHMENT_MAX_COUNT)throw Error(`Choose up to ${SHARED_ATTACHMENT_MAX_COUNT} files.`)
+   session.dispatch({type:'attachments',chatId:chat.id,files:next})
+  }finally{setAttachmentBusy(false)}
+ }
  useEffect(()=>{
   let alive=true
   const api=window.electronAPI.hostedChat
@@ -94,10 +111,11 @@ function DesktopConversation({runtime}:{runtime:DesktopWorkspaceRuntime}){
  }
  return <div className='hadron-desktop-workspace' style={{height:'100%',minHeight:0,padding:6,boxSizing:'border-box',position:'relative'}}>
   <UnifiedWorkspace session={runtime.session} disabled={filesBusy} providers={providers} help={<UnifiedWorkspaceHelp/>} connections={<SubscriptionConnections compact/>}
-   attachFiles={async chat=>{if(filesBusy)throw Error('Finish the current attachment selection first.');pickingChat.current=chat.id;setAttachmentChat(chat);queueMicrotask(()=>picker.current?.click())}}
+   attachFiles={async chat=>{if(attachmentBusy.current)throw Error('Finish the current attachment selection first.');pickingChat.current=chat.id;setAttachmentChat(chat);queueMicrotask(()=>picker.current?.click())}}
+   pastePictures={pastePictures}
    chooseFolder={(chat,mode)=>runtime.chooseFolder(chat,mode)} removeFolder={(chat,index)=>runtime.removeFolder(chat,index)} messageAction={(...args)=>void action(...args)}/>
   <div className='hadron-v2-attachments' style={{position:'absolute',left:24,bottom:115,zIndex:5}}>
-   <AttachmentPicker pickerRef={picker} compact label='Attach files to chat' files={attachmentChat?.attachments??[]} disabled={filesBusy} onBusy={setFilesBusy} onFiles={files=>{
+   <AttachmentPicker pickerRef={picker} compact label='Attach files to chat' files={attachmentChat?.attachments??[]} disabled={filesBusy} onBusy={setAttachmentBusy} onFiles={files=>{
     const id=pickingChat.current;if(id)runtime.session.dispatch({type:'attachments',chatId:id,files})
    }}/>
   </div>
