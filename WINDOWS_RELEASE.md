@@ -1,6 +1,6 @@
-# Hadron Harness - Release 6.0.10
+# Hadron Harness - Release 6.0.11
 
-Install **Hadron-Harness-6.0.10-win-x64.exe** on Windows x64. The installer lets you choose a location and creates a desktop shortcut. Close the installed copy of Hadron before upgrading. Its saved chats, projects and account connections remain in `%APPDATA%\Hadron-Harness`; uninstall also preserves that data. The local test build uses this same profile, so close it before opening the installed app.
+Install **Hadron-Harness-6.0.11-win-x64.exe** on Windows x64. The installer lets you choose a location and creates a desktop shortcut. Close Hadron before upgrading. Saved chats, projects and account connections are stored in `%APPDATA%\Hadron-Harness`. The local test build uses this same profile.
 
 ## Using Hadron
 
@@ -20,7 +20,12 @@ ChatGPT defaults to the official Codex browser OAuth flow. Device-code sign-in i
 
 The custom Tool library is in **Settings > Agents and tools > Tool library**. The installed library is `%APPDATA%\Hadron-Harness\hadron-tools`. Normal file-reading, editing and coding tools are built in; they do not require you to add a custom tool. New custom tools are disabled until reviewed and enabled.
 
-## New in release 6.0.10
+## New in release 6.0.11
+
+- Paste screenshots and copied pictures directly into the chat message box with **Ctrl+V**. Removable previews appear before sending. ChatGPT and Claude can read the pictures, with or without a caption.
+- Individual text chat includes DeepSeek V4.1 Flash through OVHcloud and Qwen 3.8 27B through Groq. Availability depends on the provider, and Qwen requires a Groq API key. Hadron shows rate-limit information and the retry time supplied by the provider when available.
+
+## Included from release 6.0.10
 
 - Long Work together collaborations have separate deadlines for each stage, so earlier stages leave time for the final answer.
 - Hadron honours folders and drives selected for agents. Windows drive attachments provide read-only access.
