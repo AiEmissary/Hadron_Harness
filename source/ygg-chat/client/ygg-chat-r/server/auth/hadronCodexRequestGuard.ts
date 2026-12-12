@@ -46,33 +46,39 @@ export async function startCodexRequestGuard(options: {
   const deny = () => { violated = true; options.onViolation() }
   const server = http.createServer(async (req, res) => {
     const reject = (status = 403) => { res.writeHead(status); res.end('{"error":{"message":"Hadron request policy rejected this operation"}}') }
+    // Codex can look up metadata concurrently with inference. A lookup error
+    // belongs to that GET and cannot cancel the worker or replace the POST result.
+    const relayDiscovery = async (target: string, limit: number, requireJson = false) => {
+      try {
+        const response = await (options.fetch ?? fetch)(target, { signal: options.signal, redirect: 'error', headers: headers(req) })
+        if (requireJson && !response.headers.get('content-type')?.includes('application/json')) {
+          await response.body?.cancel(); reject(502); return
+        }
+        const body = await boundedBody(response, limit)
+        res.writeHead(response.status, { 'Content-Type': 'application/json' }); res.end(body)
+      } catch {
+        if (!res.headersSent) reject(502); else res.destroy()
+      }
+    }
     let forwardedModelRequest=false
     try {
       const address = req.socket.remoteAddress
       if (address !== '127.0.0.1' || !req.url?.startsWith(secret + '/') || req.headers.upgrade) { reject(); return }
       const url = new URL(req.url.slice(secret.length), 'http://guard.invalid')
       if (['/api/codex/accounts/check', '/api/codex/settings/user'].includes(url.pathname) && req.method === 'GET') {
-        stage = 'account_settings'
         if (!req.headers.authorization?.startsWith('Bearer ')) { reject(401); return }
         if (accountReads++ > 1) { reject(); return }
-        const response = await (options.fetch ?? fetch)('https://chatgpt.com' + url.pathname + url.search,
-          { signal: options.signal, redirect: 'error', headers: headers(req) })
-        stage = `account_http_${response.status}`
-        if (!response.headers.get('content-type')?.includes('application/json')) { await response.body?.cancel(); reject(502); return }
-        const body = await boundedBody(response, 4_000_000)
-        res.writeHead(response.status, { 'Content-Type': 'application/json' }); res.end(body); return
+        await relayDiscovery('https://chatgpt.com' + url.pathname + url.search, 4_000_000, true)
+        return
       }
       // chatgpt_base_url is the ChatGPT origin; the CLI adds its Codex prefix.
       if (url.pathname.startsWith('/backend-api/codex/')) url.pathname = url.pathname.slice('/backend-api/codex'.length)
-      stage = ['models', 'responses'].includes(url.pathname.slice(1)) ? url.pathname.slice(1) : 'endpoint'
       if (req.method === 'GET' && url.pathname === '/models') {
         // Native startup model refresh, not inference. Bound separately below.
+        if (!req.headers.authorization?.startsWith('Bearer ')) { reject(401); return }
         if (modelReads++ > 0) { reject(); return }
-        const response = await (options.fetch ?? fetch)(upstream + '/models' + url.search, {
-          signal: options.signal, redirect: 'error', headers: headers(req),
-        })
-        const body = await boundedBody(response, 2_000_000)
-        res.writeHead(response.status, { 'Content-Type': 'application/json' }); res.end(body); return
+        await relayDiscovery(upstream + '/models' + url.search, 2_000_000)
+        return
       }
       if (req.method === 'GET') { reject(404); return } // Optional native discovery cannot reach arbitrary upstream routes.
       if (req.method !== 'POST' || url.pathname !== '/responses' || url.search || requests++) { reject(); deny(); return }

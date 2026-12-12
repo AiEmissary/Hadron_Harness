@@ -55,6 +55,42 @@ it('records the safe transport error code when the model request fails before an
  expect(f.forward).toHaveBeenCalledOnce()
 })
 
+it.each(['/api/codex/accounts/check','/api/codex/settings/user','/backend-api/codex/models'])(
+ 'lets the requested model finish when optional discovery at %s loses its connection',async endpoint=>{
+  const f=await fixture()
+  let resolveModel!:(response:Response)=>void
+  const modelResponse=new Promise<Response>(resolve=>{resolveModel=resolve})
+  let started!:()=>void
+  const modelStarted=new Promise<void>(resolve=>{started=resolve})
+  f.forward.mockImplementationOnce(()=>{started();return modelResponse})
+   .mockRejectedValueOnce(Object.assign(new Error('socket reset'),{code:'ECONNRESET'}))
+  const model=f.send()
+  await modelStarted
+  const lookup=await fetch(f.guard.baseUrl+endpoint,{headers:{Authorization:'Bearer fixture-private-token'}})
+  resolveModel(new Response(frame(completed)))
+  expect(lookup.status).toBe(502)
+  expect(await(await model).text()).toContain('response.completed')
+  expect(f.violation).not.toHaveBeenCalled()
+  expect(f.guard.result()).toMatchObject({stage:'completed',requests:1,completed:true,failure:undefined})
+ })
+
+it('preserves retry eligibility when background discovery fails after the model connection resets',async()=>{
+ const f=await fixture()
+ let rejectLookup!:(reason:Error)=>void
+ const lookupResponse=new Promise<Response>((_resolve,reject)=>{rejectLookup=reject})
+ let started!:()=>void
+ const lookupStarted=new Promise<void>(resolve=>{started=resolve})
+ f.forward.mockImplementationOnce(()=>{started();return lookupResponse})
+  .mockRejectedValueOnce(Object.assign(new Error('socket reset'),{code:'ECONNRESET'}))
+ const lookup=fetch(f.guard.baseUrl+'/backend-api/codex/models',{headers:{Authorization:'Bearer fixture-private-token'}})
+ await lookupStarted
+ expect((await f.send()).status).toBe(502)
+ rejectLookup(new DOMException('Discovery aborted','AbortError'))
+ expect((await lookup).status).toBe(502)
+ expect(f.guard.result()).toMatchObject({stage:'network_transport',failure:'network',requests:1,transportCode:'ECONNRESET',receivedBytes:0,retryableTransport:true})
+ expect(f.violation).toHaveBeenCalledOnce()
+})
+
 it('records but does not offer recovery after response data begins streaming',async()=>{
  const f=await fixture()
  const error=Object.assign(new Error('private socket details'),{code:'UND_ERR_SOCKET'})

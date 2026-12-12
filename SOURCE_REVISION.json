@@ -1583,7 +1583,7 @@
     "source/ygg-chat/client/ygg-chat-r/server/__tests__/hadronChatgptResolver.test.ts": "737ae21d6d3eea5601d1207c54e419984fb44f32d0b2b3cf0ad4eafbf230950d",
     "source/ygg-chat/client/ygg-chat-r/server/__tests__/hadronChatgptSignIn.test.ts": "068ae497742f983cb29a00efc1228ba7db8704213435bc13fe4d6e8e7a3efb6b",
     "source/ygg-chat/client/ygg-chat-r/server/__tests__/hadronChatgptStore.test.ts": "292cb0b211502a44903a37e921451105dca3f112053a1f51c1d807b4c4232eba",
-    "source/ygg-chat/client/ygg-chat-r/server/__tests__/hadronCodexRequestGuard.test.ts": "1e9c9677793d64f935e86b0e13b444b8956303564ddcacbec5d8bf4dda4521c8",
+    "source/ygg-chat/client/ygg-chat-r/server/__tests__/hadronCodexRequestGuard.test.ts": "43123dea82a55dd3c51901e39170b6caeda125b53babd3e3f8aaff1a559623ca",
     "source/ygg-chat/client/ygg-chat-r/server/__tests__/hadronCodexRuntime.test.ts": "bcf356dbc9f7f8b59e518be904083926a842db51349b3c3879c83035d06f866f",
     "source/ygg-chat/client/ygg-chat-r/server/__tests__/hadronCompletionOutcome.test.ts": "d30d37441d358b8019b888f191c62ca2ed465c6d239f8e2b441f62f70b6eba02",
     "source/ygg-chat/client/ygg-chat-r/server/__tests__/hadronContextCopy.test.ts": "bb3a4e76d77a37d2a2eb741b7cb74f8bb65958d34ac431b036b911e299ef82e9",
@@ -1664,7 +1664,7 @@
     "source/ygg-chat/client/ygg-chat-r/server/auth/hadronChatgptResolver.ts": "0ba8237cc22770c054b13946f6c36c9f4c9d167d45e66878eb184f83e254c1af",
     "source/ygg-chat/client/ygg-chat-r/server/auth/hadronChatgptSignIn.ts": "8dd9ce60a62f985a23cc5b82ea20ee6168370c4eb21d8430753d8e8a937cf576",
     "source/ygg-chat/client/ygg-chat-r/server/auth/hadronChatgptStore.ts": "23af404d2222633fb214b673f05a3a3540943fd6a2550659880cd08d9c9c8a2e",
-    "source/ygg-chat/client/ygg-chat-r/server/auth/hadronCodexRequestGuard.ts": "e9907025bb2b87b88a9968f114b4050f19357efd60ad6543a93c2672905a557b",
+    "source/ygg-chat/client/ygg-chat-r/server/auth/hadronCodexRequestGuard.ts": "b33656365e5426a6ae62c3330a3ad5124df90152b3a97d248203fa1482402ce9",
     "source/ygg-chat/client/ygg-chat-r/server/auth/hadronCodexRuntime.ts": "dd61625229da3b8c4789ec0ec6bdc9a469e589e8caf0af731dfb987736abbb76",
     "source/ygg-chat/client/ygg-chat-r/server/auth/hadronCodexSignIn.ts": "419e2402c45e252ea22d4c7730fd4b20bfeba09ad0415120e0cc17ae5efe3605",
     "source/ygg-chat/client/ygg-chat-r/server/auth/hadronCodexTypes.ts": "4a1285d7fe070bae2bc651e5eda73b8a6ad882c79ebb49629efcfcec16154801",
@@ -2927,6 +2927,6 @@
   },
   "product": "Hadron Harness",
   "scope": "Committed application sources and build materials; local account settings and personal data excluded",
-  "sourceRevision": "3a8285a2642d66faa96108cb5560623512ff2321",
+  "sourceRevision": "4c3312f94b5b4ea278261e74221a920396ea411f",
   "version": "6.0.11"
 }
