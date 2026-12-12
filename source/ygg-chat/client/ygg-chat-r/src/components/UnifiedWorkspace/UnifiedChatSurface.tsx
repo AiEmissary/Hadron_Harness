@@ -1,11 +1,10 @@
-import {useEffect,useRef,useState,type ClipboardEvent,type ReactNode} from 'react'
+import {useEffect,useMemo,useRef,useState,type ClipboardEvent,type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
 import {isHadronIncompleteRecord,HADRON_NEEDS_USER_PREFIX} from '../../../../../shared/hadronWorkOutcome'
 import {ArrowDown,ArrowUp,Copy,GitBranch,MessageSquare,MoreHorizontal,Paperclip,Pencil,Share2,Square,Trash2,X} from 'lucide-react'
 import type {ParticipantOption} from '../../features/collaboration/setup'
 import {workspaceTranscriptPath,type WorkspaceChat,type WorkspaceMessage} from '../../features/collaboration/unifiedWorkspace'
-import {layoutAgentBranches} from '../../features/collaboration/agentConversation'
-import type {AgentConversationNode} from '../../../../../shared/independentJobs'
+import {layoutWorkspaceTree,workspaceTreeCard,workspaceTreeConnector} from '../../features/collaboration/workspaceTree'
 import {WorkspaceMenu,type WorkspaceMenuProps} from './WorkspaceMenu'
 import './unifiedWorkspace.css'
 import {workspaceVisuals,workspaceVisualText} from '../../features/collaboration/workspaceVisuals'
@@ -29,8 +28,6 @@ export interface UnifiedChatSurfaceProps {
  onRemoveFile?(id:string):void;onLatest(id?:string):void;
  onSelect(id:string,multiple?:boolean):void;onSelection(ids:string[]):void;onMessageAction(action:MessageAction,ids:string[],excerpts?:MessageExcerpts):void;onScroll(top:number,following:boolean):void;
 }
-const colorAt=(index:number)=>['#2869e6','#268ed9','#12aab0','#56ad59','#c1b929','#e6a01d','#ed742c','#cb282d'][index%8]
-
 /** One transcript/composer/tree surface for all work types and permissions. */
 export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
  const {chat,providers,connections,help,reasoningControl,error,canSend,onDraft,onSend,onStop,onConfigure,onFile,onFolder,onSelect,onMessageAction,onScroll}=props
@@ -89,6 +86,8 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
  const treeViewport=useRef<HTMLDivElement>(null),pan=useRef<{x:number;y:number;left:number;top:number;moved:boolean}|null>(null)
  const suppressTreeClick=useRef(false)
  const treeOffset=useRef({x:0,y:0}),treeSvg=useRef<SVGSVGElement>(null),treeFrame=useRef<number|null>(null)
+ const layout=useMemo(()=>layoutWorkspaceTree(chat.messages),[chat.messages])
+ const hasMessages=chat.messages.length>0
  const moveTreeTo=(offset:{x:number;y:number})=>{
   treeOffset.current=offset
   if(treeFrame.current!==null)return
@@ -96,19 +95,25 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
  }
  useEffect(()=>()=>{if(treeFrame.current!==null){cancelAnimationFrame(treeFrame.current);treeFrame.current=null}},[])
  const [treeZoom,setTreeZoom]=useState(1)
+ const resetTree=()=>{
+  const width=treeViewport.current?.clientWidth
+  const fit=width?Math.floor((width-12)/layout.width*100)/100:1
+  setTreeZoom(Math.min(1,Math.max(.25,fit)))
+  moveTreeTo({x:0,y:0})
+ }
  const zoomTree=(value:number)=>{
   const viewport=treeViewport.current,next=Math.max(.25,Math.min(3,Math.round(value*100)/100)),ratio=next/treeZoom
   const cy=(viewport?.clientHeight??0)/2-60
   setTreeZoom(next)
   moveTreeTo({x:treeOffset.current.x*ratio,y:(treeOffset.current.y-cy)*ratio+cy})
  }
- useEffect(()=>{setTreeZoom(1);moveTreeTo({x:0,y:0});pan.current=null;suppressTreeClick.current=false},[chat.id])
+ useEffect(()=>{resetTree();pan.current=null;suppressTreeClick.current=false},[chat.id,hasMessages])
  useEffect(()=>{
   const viewport=treeViewport.current;if(!viewport)return
   const wheel=(event:WheelEvent)=>{event.preventDefault();if(event.ctrlKey||event.metaKey)zoomTree(treeZoom*(event.deltaY<0?1.15:1/1.15));else moveTreeTo({x:treeOffset.current.x-event.deltaX,y:treeOffset.current.y-event.deltaY})}
   viewport.addEventListener('wheel',wheel,{passive:false})
   return()=>viewport.removeEventListener('wheel',wheel)
- },[treeZoom,chat.id,chat.messages.length===0])
+ },[treeZoom,chat.id,hasMessages])
  const drag=useRef<{x:number;y:number;endX:number;endY:number}|null>(null)
  const path=workspaceTranscriptPath(chat,branchLeaves.current.get(chat.id)),busy=chat.jobState!=='idle'
  const latestMessage=path.at(-1)
@@ -196,8 +201,7 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
  </div>
  // A new chat is ready for typing independently of provider checks.
  useEffect(()=>{if(!document.querySelector('dialog[open]'))input.current?.focus({preventScroll:true})},[chat.id])
- const nodes:AgentConversationNode[]=chat.messages.map(message=>({id:message.id,parentId:message.parentId,kind:message.role==='user'?'task':'response',text:message.text,status:message.state==='stopped'?'cancelled':message.state,provider:message.provider??'openaichatgpt',modelName:message.modelName??'',jobId:chat.id,conversationId:chat.id}))
- const layout=layoutAgentBranches(nodes)
+ const halfWidth=workspaceTreeCard.width/2,halfHeight=workspaceTreeCard.height/2
  const pointFor=(svg:SVGSVGElement,x:number,y:number)=>{
   const matrix=svg.getScreenCTM();if(!matrix)return null
   const point=new DOMPoint(x,y).matrixTransform(matrix.inverse())
@@ -216,7 +220,7 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
       {!props.canBranch&&<p className='hadron-v2-hint'>{busy?'Wait for the current reply to finish, or stop it before sending this branch.':'Choose a connected provider and model in the three-dot menu before sending.'}</p>}
       <div><button type='button' onClick={cancelBranch} disabled={branchDraft.submitting}>Cancel</button><button type='submit' disabled={!props.canBranch||!branchDraft.text.trim()||branchDraft.submitting}>{branchDraft.submitting?'Sending…':'Send branch'}</button></div>
      </form>:<>
-     {toolbar(message)}<small>{message.role==='user'?'You':message.agent==='both'?'Agents A and B':`Agent ${(message.agent??chat.agent).toUpperCase()}`}</small>
+     {toolbar(message)}<small>{layout.points.get(message.id)!.author}</small>
      {message.images?.map(image=><img key={image.id} className='hadron-v2-attached-image' src={image.dataUrl} alt={image.name} title={image.name}/>)}
      <div className='hadron-v2-message-text'>{message.text?(isHostedChatProvider(message.provider)?message.text:workspaceVisualText(message.text)):(message.state==='running'?'':message.state==='stopped'?'Stopped before a reply was produced.':'No answer text was returned.')}</div>
      {message.role==='assistant'&&visualsFor(message).length>0&&<button className='hadron-v2-visual-link' onClick={()=>setVisualMessage(message.id)}>Open visual preview</button>}
@@ -263,7 +267,7 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
   <section className='hadron-v2-tree' aria-label='Conversation tree'>
    {visibleVisuals.length>0&&<WorkspaceVisualPreview visuals={visibleVisuals} chatId={chat.id} messageId={visualMessage!} onClose={()=>setVisualMessage(null)}
     autoCheck={freshVisual===visualMessage} onCheck={props.onCheckAnimation&&visualMessage?(text,image)=>props.onCheckAnimation!(visualMessage,text,image):undefined}/>}
-   {!!chat.messages.length&&<div className='hadron-v2-tree-controls' aria-label='Tree zoom'><button aria-label='Zoom tree out' title='Zoom out' onClick={()=>zoomTree(treeZoom/1.2)}>−</button><button aria-label='Reset tree view' title='Reset zoom and position' onClick={()=>{setTreeZoom(1);moveTreeTo({x:0,y:0})}}>{Math.round(treeZoom*100)}%</button><button aria-label='Zoom tree in' title='Zoom in' onClick={()=>zoomTree(treeZoom*1.2)}>+</button></div>}
+   {hasMessages&&<div className='hadron-v2-tree-controls' aria-label='Tree zoom'><button aria-label='Zoom tree out' title='Zoom out' onClick={()=>zoomTree(treeZoom/1.2)}>−</button><button aria-label='Reset tree view' title='Reset zoom and position' onClick={resetTree}>{Math.round(treeZoom*100)}%</button><button aria-label='Zoom tree in' title='Zoom in' onClick={()=>zoomTree(treeZoom*1.2)}>+</button></div>}
    <input className='hadron-v2-search' aria-label='Search messages' placeholder='Search messages' value={search} onChange={event=>setSearch(event.target.value)} onKeyDown={event=>{
     if(event.key!=='Enter'||!search.trim())return
     const matches=chat.messages.filter(message=>message.text.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
@@ -290,15 +294,30 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
       drag.current=null;setSelection(null);event.currentTarget.releasePointerCapture(event.pointerId)
       const left=Math.min(box.x,box.endX),right=Math.max(box.x,box.endX),top=Math.min(box.y,box.endY),bottom=Math.max(box.y,box.endY)
       if(right-left<4&&bottom-top<4)return
-      props.onSelection(chat.messages.filter(message=>{const point=layout.points.get(message.id)!;return point.x+80>=left&&point.x-80<=right&&point.y+30>=top&&point.y-30<=bottom}).map(message=>message.id))
+      props.onSelection(chat.messages.filter(message=>{
+       const {x,y}=layout.points.get(message.id)!
+       return x+halfWidth>=left&&x-halfWidth<=right&&y+halfHeight>=top&&y-halfHeight<=bottom
+      }).map(message=>message.id))
      }} onPointerCancel={()=>{drag.current=null;setSelection(null)}}>
-     {nodes.filter(node=>node.parentId).map(node=>{const parent=layout.points.get(node.parentId!)!,child=layout.points.get(node.id)!;return <path key={node.id} d={`M ${parent.x*treeZoom} ${(parent.y+30)*treeZoom} V ${(parent.y+child.y)/2*treeZoom} H ${child.x*treeZoom} V ${(child.y-30)*treeZoom}`} fill='none' stroke='#81afbf' strokeWidth={2*treeZoom}/>})}
-     {chat.messages.map((message,index)=>{const point=layout.points.get(message.id)!,preview=message.role==='assistant'?workspaceVisualText(message.text)||(workspaceVisuals(message.text)[0]?.title??''):message.text;return <foreignObject key={message.id} x={(point.x-80)*treeZoom} y={(point.y-30)*treeZoom} width={160*treeZoom} height={74*treeZoom} style={{overflow:'visible'}}>
-      <div className='hadron-v2-tree-item' onContextMenu={event=>openContext(event,message,false)} data-search-match={!!search.trim()&&message.text.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())}>
-      {toolbar(message)}
-      <button className='hadron-v2-tree-node' style={{background:colorAt(index),'--branch-color':colorAt(index)} as React.CSSProperties} aria-label={`Select branch: ${preview.slice(0,60)}`} aria-pressed={chat.selectedId===message.id||props.selectedIds?.has(message.id)} onClick={event=>selectNode(message.id,event.ctrlKey||event.metaKey||event.shiftKey)}>{message.role==='assistant'&&(message.state==='failed'||message.state==='stopped'||isHadronIncompleteRecord(message.text))&&<strong>Not finished · </strong>}{preview||(message.state==='running'?'Working…':'No answer text')}</button>
-      </div>
-     </foreignObject>})}
+     {chat.messages.map(message=>message.parentId&&<path key={message.id}
+      d={workspaceTreeConnector(layout.points.get(message.parentId)!,layout.points.get(message.id)!,treeZoom)}
+      fill='none' stroke='#81afbf' strokeWidth={2*treeZoom}/>)}
+     {chat.messages.map(message=>{
+      const {x,y,author,color,ink}=layout.points.get(message.id)!
+      const preview=message.role==='assistant'?workspaceVisualText(message.text)||(workspaceVisuals(message.text)[0]?.title??''):message.text
+      const text=preview||(message.state==='running'?'Working…':message.role==='user'?'No question text':'No answer text')
+      return <foreignObject key={message.id} x={(x-halfWidth)*treeZoom} y={(y-halfHeight)*treeZoom} width={workspaceTreeCard.width*treeZoom} height={workspaceTreeCard.height*treeZoom} style={{overflow:'visible'}}>
+       <div className='hadron-v2-tree-item' onContextMenu={event=>openContext(event,message,false)} data-search-match={!!search.trim()&&message.text.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())}>
+        {toolbar(message)}
+        <button className='hadron-v2-tree-node' style={{'--branch-color':color,'--branch-ink':ink} as React.CSSProperties}
+         aria-pressed={chat.selectedId===message.id||props.selectedIds?.has(message.id)===true}
+         aria-label={`${author} · ${text.slice(0,60)}`} onClick={event=>selectNode(message.id,event.ctrlKey||event.metaKey||event.shiftKey)}>
+         <strong className='hadron-v2-tree-author'>{author}</strong>
+         <span className='hadron-v2-tree-preview'>{message.role==='assistant'&&(message.state==='failed'||message.state==='stopped'||isHadronIncompleteRecord(message.text))&&<strong>Not finished · </strong>}{text}</span>
+        </button>
+       </div>
+      </foreignObject>
+     })}
      {selection&&<rect x={Math.min(selection.x,selection.endX)*treeZoom} y={Math.min(selection.y,selection.endY)*treeZoom} width={Math.abs(selection.x-selection.endX)*treeZoom} height={Math.abs(selection.y-selection.endY)*treeZoom} fill='#4a90d922' stroke='#4a90d9' strokeWidth={treeZoom} pointerEvents='none'/>}
     </svg>
    </div>}

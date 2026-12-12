@@ -14,11 +14,22 @@ const chat=blankWorkspaceChat('fixture','zoom');chat.messages=[
 {id:'q',parentId:null,role:'user',text:'Please review this design and explain the next steps clearly.',state:'completed'},
 {id:'a',parentId:'q',role:'assistant',agent:'a',text:'The design is ready. Here are the checks and next steps.',state:'completed'},
 {id:'q2',parentId:'a',role:'user',text:'Which changes should we make first?',state:'completed'},
-{id:'a2',parentId:'q2',role:'assistant',agent:'a',text:'Begin with the layout, then check the finished result.',state:'completed'}];chat.selectedId='a2';
+{id:'a2',parentId:'q2',role:'assistant',agent:'b',text:'Begin with the layout, then check the finished result.',state:'completed'}];
+for(let index=0;index<10;index++){
+ const question='follow-up-'+index;
+ chat.messages.push({id:question,parentId:chat.messages.at(-1).id,role:'user',text:'Please check item '+(index+1),state:'completed'});
+ chat.messages.push({id:'reply-'+index,parentId:question,role:'assistant',agent:index%2===0?'a':'b',text:'Review of item '+(index+1),state:'completed'});
+}
+chat.messages.push({id:'joint',parentId:'q',role:'assistant',agent:'both',text:'We reviewed the design together and agreed on the next steps.',state:'completed'});
+chat.selectedId='joint';
 const noop=()=>{};window.fixtureSelection=[];
 createRoot(document.getElementById('root')).render(<UnifiedChatSurface chat={chat} providers={[]} help={<span>How to use Hadron</span>} canSend={false} onDraft={noop} onSend={noop} onStop={noop} onAgent={noop} onConfigure={noop} onFile={noop} onFolder={noop} onLatest={noop} onSelect={id=>window.fixtureSelected=id} onSelection={ids=>window.fixtureSelection=ids} onMessageAction={noop} onScroll={noop}/>);
-`},outfile:path.join(directory,'renderer.js'),bundle:true,platform:'browser',format:'iife',jsx:'automatic'})
-await fs.writeFile(path.join(directory,'index.html'),'<meta charset="utf-8"><link rel="stylesheet" href="renderer.css"><style>html,body,#root{height:100%;margin:0;font:14px Arial;color:#294253}#root{padding:12px;box-sizing:border-box;background:#e7eef2}</style><div id="root"></div><script src="renderer.js"></script>')
+`},outfile:path.join(directory,'renderer.js'),bundle:true,platform:'browser',format:'iife',jsx:'automatic',
+ plugins:[{name:'unused-pdf-worker',setup(builder){
+  builder.onResolve({filter:/pdf\.worker\.min\.mjs\?url$/},()=>({path:'pdf-worker',namespace:'fixture'}))
+  builder.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:'export default "unused-pdf-worker"'}))
+ }}]})
+await fs.writeFile(path.join(directory,'index.html'),'<html data-hadron-palette="default"><meta charset="utf-8"><link rel="stylesheet" href="renderer.css"><style>html,body,#root{height:100%;margin:0;font:14px Arial;color:#294253}#root{padding:12px;box-sizing:border-box;background:#e7eef2}</style><body class="hadron-app"><div id="root" class="hadron-desktop-workspace"></div><script src="renderer.js"></script>')
 await fs.writeFile(path.join(directory,'main.cjs'),String.raw`
 const{app,BrowserWindow}=require('electron'),fs=require('node:fs'),path=require('node:path');
 app.commandLine.appendSwitch('force-device-scale-factor',process.env.HADRON_TREE_DPR);
@@ -31,6 +42,17 @@ app.whenReady().then(async()=>{let win;const report={success:false,displayScale:
  const paint=()=>run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(resolve,150))))');
  await wait('document.querySelector(".hadron-v2-tree-node")');
  await paint();fs.writeFileSync(path.join(__dirname,'tree-100-'+report.displayScale+'.png'),(await win.webContents.capturePage()).toPNG());
+ const cards=await run('('+(()=>Array.from(document.querySelectorAll('.hadron-v2-tree-node'),node=>{
+  const {x,width,y}=node.getBoundingClientRect(),style=getComputedStyle(node);
+  return {x:x+width/2,y,background:style.backgroundColor,ink:style.color,author:node.firstElementChild.textContent};
+ })).toString()+')()');
+ const [question,left,followUp,right]=cards,joint=cards.at(-1);
+ report.authorColumns=left.x<question.x&&question.x<right.x&&followUp.x===question.x&&joint.x===question.x&&
+  [question,left,right,joint].map(card=>card.author).join(',')==='You,Agent A,Agent B,Agents A and B';
+ report.questionsStayGrey=cards.filter(card=>card.author==='You').every(card=>card.background==='rgb(93, 93, 93)');
+ const replies=cards.filter(card=>card.author!=='You');
+ report.globalColourRange=left.background==='rgb(40, 105, 230)'&&joint.background==='rgb(203, 40, 45)'&&
+  new Set(replies.map(card=>card.background)).size===13&&joint.y<right.y&&replies.some(card=>card.ink==='rgb(0, 0, 0)');
  for(const expected of [120,144,173,208,250,300]){
   await run('document.querySelector(".hadron-v2-tree-controls button:nth-child(3)").click();true');
   await wait('document.querySelector(".hadron-v2-tree-controls button:nth-child(2)").textContent==="'+expected+'%"');
@@ -60,6 +82,17 @@ app.whenReady().then(async()=>{let win;const report={success:false,displayScale:
  await run('document.querySelector(".hadron-v2-tree-controls button:nth-child(2)").click();true');
  await wait('document.querySelector(".hadron-v2-tree-controls button:nth-child(2)").textContent==="100%"');
  report.resetRestoresNativeFont=await run('Math.abs(parseFloat(getComputedStyle(document.querySelector(".hadron-v2-tree-node")).fontSize)-10)<.02');
+ win.setSize(900,940);
+ await wait('window.innerWidth<=900');
+ await run('document.querySelector(".hadron-v2-tree-controls button:nth-child(2)").click();true');
+ await paint();
+ report.narrowViewFitsAllColumns=await run('('+(()=>{
+  const viewport=document.querySelector('.hadron-v2-tree-scroll').getBoundingClientRect();
+  return Array.from(document.querySelectorAll('.hadron-v2-tree-node')).every(node=>{
+   const {left,right}=node.getBoundingClientRect();
+   return left>=viewport.left&&right<=viewport.right;
+  });
+ }).toString()+')()');
  for(const[key,value]of Object.entries(report))if(typeof value==='boolean'&&key!=='success'&&!value)throw Error('Tree assertion failed: '+key);
  report.success=true;
  }catch(error){report.error=String(error)}finally{fs.writeFileSync(path.join(__dirname,'result-'+report.displayScale+'.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report));win?.destroy();app.exit(report.success?0:1)}});

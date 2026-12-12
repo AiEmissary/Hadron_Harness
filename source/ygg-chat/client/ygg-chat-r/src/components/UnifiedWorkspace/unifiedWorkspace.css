@@ -28,7 +28,10 @@ html.dark .hadron-v2-branch-editor>textarea,html.dark .hadron-v2-branch-editor b
 .hadron-v2-choice button:disabled,.hadron-v2-menu select:disabled{opacity:.5}.hadron-v2-hint{font-size:11px;color:#727984;line-height:1.5}.hadron-v2-turn-limit{padding:9px;background:#f5f7fa;border-radius:9px}.hadron-v2-connections{border:0;padding-top:10px}
 .hadron-v2-folder{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:#737b84;padding:0 9px 5px}.hadron-v2-inline-error{font-size:12px;margin-bottom:7px;color:#984820}.hadron-v2-working{display:inline-flex;gap:6px;align-items:center;font-size:11px;color:#66758a}.hadron-v2-working:before{content:'';width:8px;height:8px;border-radius:50%;background:#6e93b6;animation:hadron-v2-pulse 1.2s infinite}
 .hadron-v2-empty{height:100%;min-height:200px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;text-align:center;color:#999;padding:24px}.hadron-v2-empty h2{font-size:15px;color:#333;font-weight:600}.hadron-v2-empty p{font-size:12px;max-width:280px;line-height:1.6;color:#7b7b7b}.hadron-v2-empty button{font-size:12px;padding:7px 12px;color:#555;border:0;border-radius:8px}
-.hadron-v2-tree-scroll{height:100%;width:100%;overflow:auto;padding:36px 20px}.hadron-v2-tree-scroll>svg{display:block;min-width:100%;margin:auto}.hadron-v2-tree-node{color:white;width:156px;height:66px;padding:8px 10px;border-radius:15px;text-align:left;font-size:10px;line-height:1.4;overflow:hidden;overflow-wrap:anywhere;border:0}.hadron-v2-tree-node[aria-pressed=true]{filter:brightness(.88);font-weight:700}
+.hadron-v2-tree-scroll{height:100%;width:100%;overflow:auto;padding:36px 20px}.hadron-v2-tree-scroll>svg{display:block;min-width:100%;margin:auto}.hadron-v2-tree-node{display:flex;flex-direction:column;align-items:flex-start;background:var(--branch-color);color:var(--branch-ink);width:156px;height:66px;padding:8px 10px;border-radius:15px;text-align:left;font-size:10px;line-height:1.4;overflow:hidden;overflow-wrap:anywhere;border:0}
+.hadron-v2-tree-node[aria-pressed=true]{outline:2px solid currentColor;outline-offset:-3px}
+.hadron-v2-tree-author{margin-bottom:calc(2px * var(--tree-zoom,1))}
+.hadron-v2-tree-preview{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .hadron-v2-latest{position:absolute;bottom:128px;right:30px;padding:8px;border-radius:50%;background:#fff;border:0;z-index:2}
 @keyframes hadron-v2-pulse{50%{opacity:.3}}
 @media(prefers-reduced-motion:reduce){.hadron-v2-working:before{animation:none}}
@@ -38,7 +41,7 @@ html.dark .hadron-v2-branch-editor>textarea,html.dark .hadron-v2-branch-editor b
 .hadron-v2-tree-item{position:relative;width:160px;height:74px}
 .hadron-v2-tree-item:hover .hadron-v2-message-actions,.hadron-v2-tree-item:focus-within .hadron-v2-message-actions{opacity:1;pointer-events:auto}
 .hadron-v2-tree-item .hadron-v2-message-actions{top:-27px;right:0;white-space:nowrap;width:max-content;max-width:350px}
-.hadron-v2-tree-item[data-search-match=true]>.hadron-v2-tree-node{filter:brightness(1.15);text-decoration:underline}
+.hadron-v2-tree-item[data-search-match=true]>.hadron-v2-tree-node{text-decoration:underline}
 .hadron-v2-search{position:absolute;right:18px;top:12px;z-index:3;width:155px;border:0;border-radius:18px;padding:8px 12px;background:var(--chat-surface-background,#fff);color:inherit;font:inherit;font-size:11px}
 .hadron-v2-tree-scroll{padding-top:60px}.hadron-v2-tree-scroll>svg{user-select:none;touch-action:none}
 
@@ -46,7 +49,7 @@ html.dark .hadron-v2-branch-editor>textarea,html.dark .hadron-v2-branch-editor b
 .hadron-v2-message-actions{box-shadow:0 3px 12px #1523320d}
 .hadron-v2-message-menu button:hover,.hadron-v2-attachment-menu button:hover{background:#f0f3f6}
 .hadron-v2-workspace button:focus-visible{outline:0;background-color:#dce9f5}
-.hadron-v2-tree-node:focus-visible{filter:brightness(.8)}
+.hadron-v2-workspace .hadron-v2-tree-node:focus-visible{background:var(--branch-color);outline:2px solid currentColor;outline-offset:-3px}
 .hadron-v2-not-finished{display:inline-block;margin-top:8px;padding:5px 10px;border-radius:8px;background:var(--hp-soft,#eaf3fa);color:var(--hp-ink,#294253);font-size:13px;line-height:1.5;font-weight:700}
 .hadron-v2-done{display:inline-block;margin-top:8px;padding:5px 10px;border-radius:8px;background:#dff3e4;color:#1d5b2c;font-size:13px;line-height:1.5;font-weight:700}
 @media (prefers-color-scheme:dark) {.hadron-v2-done {background:#1f3d27;color:#bfe8c9}}
@@ -81,7 +84,7 @@ html.dark .hadron-v2-branch-editor>textarea,html.dark .hadron-v2-branch-editor b
 .hadron-desktop-workspace {width:100%}
 
 html[data-hadron-palette] body.hadron-app .hadron-desktop-workspace button {box-shadow:none!important;border:0!important}
-html[data-hadron-palette] body.hadron-app .hadron-desktop-workspace .hadron-v2-tree-node:not(:disabled):not([aria-disabled='true']) {background:var(--branch-color)!important;color:white!important}
+html[data-hadron-palette] body.hadron-app .hadron-desktop-workspace .hadron-v2-tree-node:not(:disabled):not([aria-disabled='true']) {background:var(--branch-color)!important;color:var(--branch-ink)!important}
 .hadron-desktop-workspace :is(.hadron-v2-chat,.hadron-v2-tree,.hadron-v2-menu) {background:var(--hp-panel,var(--chat-surface-background,#fafafa));color:var(--hp-ink,inherit)}
 .hadron-desktop-workspace .hadron-v2-composer>textarea,.hadron-desktop-workspace .hadron-v2-menu :is(input,select) {background:var(--hp-soft,#f1f4f7);color:var(--hp-ink,inherit)}
 html.dark .hadron-desktop-workspace :is(.hadron-v2-chat,.hadron-v2-tree,.hadron-v2-menu) {background:var(--hp-dark-panel,#20262c);color:var(--hp-dark-ink,#eef2f5)}
@@ -89,7 +92,7 @@ html.dark .hadron-desktop-workspace .hadron-v2-composer>textarea,html.dark .hadr
 
 html[data-hadron-palette] body.hadron-app :is(.hadron-v2-destination,.hadron-v2-context-menu,.hadron-v2-help) button {border:0!important;box-shadow:none!important}
 
-body.hadron-app .hadron-desktop-workspace .hadron-v2-tree-node:not(:disabled):not([aria-disabled='true']) {background:var(--branch-color)!important;color:white!important;border:0!important;box-shadow:none!important;border-radius:15px!important}
+body.hadron-app .hadron-desktop-workspace .hadron-v2-tree-node:not(:disabled):not([aria-disabled='true']) {background:var(--branch-color)!important;color:var(--branch-ink)!important;border:0!important;box-shadow:none!important;border-radius:15px!important}
 body:has(.hadron-desktop-workspace) {background:var(--hp-bg,#eef1f4)!important;color:var(--hp-ink,#283c4a)}
 body:has(.hadron-desktop-workspace) .titlebar {background:var(--hp-soft,#eef1f4)!important;color:var(--hp-ink,#283c4a);backdrop-filter:none!important;border:0}
 html.dark body:has(.hadron-desktop-workspace) {background:var(--hp-dark-bg,#17212a)!important;color:var(--hp-dark-ink,#edf2f5)}
@@ -105,7 +108,7 @@ html[data-hadron-text] .hadron-v2-message-text {color:var(--hadron-reading)!impo
 /* Lay out node text at its final pixel size. Scaling HTML foreignObject layers
    through the SVG/compositor magnifies a cached bitmap and blurs zoomed text. */
 .hadron-v2-tree-scroll>svg{overflow:visible}
-.hadron-v2-tree-item{width:calc(160px * var(--tree-zoom,1));height:calc(74px * var(--tree-zoom,1))}
+.hadron-v2-tree-item{width:calc(156px * var(--tree-zoom,1));height:calc(66px * var(--tree-zoom,1))}
 .hadron-v2-tree-node{width:calc(156px * var(--tree-zoom,1));height:calc(66px * var(--tree-zoom,1));padding:calc(8px * var(--tree-zoom,1)) calc(10px * var(--tree-zoom,1));font-size:calc(10px * var(--tree-zoom,1));border-radius:calc(15px * var(--tree-zoom,1))}
 body.hadron-app .hadron-desktop-workspace .hadron-v2-tree-node:not(:disabled):not([aria-disabled='true']){border-radius:calc(15px * var(--tree-zoom,1))!important}
 
