@@ -11,6 +11,8 @@ import type { AgentJobJournal } from './agentJobJournal.js'
 import { buildJobContinuity } from './jobContinuity.js'
 import { isHadronToolSession, withHadronToolDeadline } from '../../../hadronTools/types.js'
 import { hadronTimeFailure } from './timeFailure.js'
+import { CODEX_FAILURE_REASONS } from '../../../auth/hadronCodexRuntime.js'
+import { CLAUDE_FAILURE_REASONS, CLAUDE_SIGN_IN_REQUIRED } from '../../providers/claudeCodeRuntime.js'
 
 /** Time for final reporting, with no new tool calls. */
 export function independentJobReportMarginMs(deadlineMs: number): number { return Math.min(60_000, Math.floor(deadlineMs / 4)) }
@@ -21,6 +23,20 @@ function timeLimitReport(text?:string|null):string {
   if (text?.startsWith(HADRON_JOB_TIME_LIMIT)) return text
   return [HADRON_JOB_TIME_LIMIT, text!==HADRON_TIME_LIMIT&&text?.trim(),
     'To continue, use the saved results to identify the next unfinished step. Check the current state before repeating any commands.'].filter(Boolean).join('\n\n')
+}
+
+function independentFailure(provider:HadronProvider,error:string):string|undefined {
+  const outcome=hadronAgentOutcomeFailure(error)
+  if(outcome)return outcome
+  const recovery=/^(The model request still failed after [12] bounded recovery attempts\.)\s+/.exec(error)
+  const detail=recovery?error.slice(recovery[0].length):error
+  const reasons=provider==='openaichatgpt'?[...Object.values(CODEX_FAILURE_REASONS),'Hadron ChatGPT temporarily unavailable [upstream_http_429]','Hadron ChatGPT temporarily unavailable [upstream_http_503]']
+    :provider==='claudecode'?[CLAUDE_SIGN_IN_REQUIRED,...Object.values(CLAUDE_FAILURE_REASONS)]:[]
+  const reason=reasons.find(prefix=>detail.startsWith(prefix))
+  if(!reason)return
+  if(reason.endsWith('[upstream_http_429]'))return 'ChatGPT returned a rate-limit response.'
+  if(reason.endsWith('[upstream_http_503]'))return 'ChatGPT reported that its service was temporarily unavailable.'
+  return recovery?recovery[1]+' '+reason:reason
 }
 /** One job owns exactly one protected provider attempt. No shared task, context or cancellation. */
 export class IndependentJobService {
@@ -167,7 +183,7 @@ export class IndependentJobService {
     const run = this.deps.runs.getRunById(status.runId)
     if (!run || run.conversation_id !== status.conversationId || !['completed','aborted','error'].includes(run.status)) return null
     const saved = run.final_response ?? this.deps.runs.getMessages(run.id).filter(message => message.role === 'assistant').map(message => message.content ?? '').join('\n\n')
-    const failure = status.status==='failed' ? hadronAgentOutcomeFailure(run.error ?? '') : undefined
+    const failure = status.status==='failed' ? independentFailure(status.provider,run.error ?? '') : undefined
     const text = status.status==='failed' && status.toolMode && hadronTimeFailure(run.error ?? '') ? timeLimitReport(saved)
       : failure && !saved.startsWith(failure) ? [failure,saved].filter(Boolean).join('\n\n') : saved
     if (text.length > 1_000_000) throw new Error('Job output exceeds recovery limit')

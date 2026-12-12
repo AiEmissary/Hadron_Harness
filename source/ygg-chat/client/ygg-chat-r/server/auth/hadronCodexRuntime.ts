@@ -38,6 +38,7 @@ export const CODEX_FAILURE_REASONS = Object.freeze({
  provider_incomplete:'ChatGPT reported an incomplete response.',
  empty_answer:'ChatGPT completed its response without a final answer.',
  network:'The ChatGPT network connection failed while receiving this response.',
+ network_before_response:'The connection to ChatGPT failed before any reply arrived.',
  request_policy:'Hadron could not admit or forward this ChatGPT request.',
  worker:'Hadron’s ChatGPT worker exited before the request finished.',
  configuration:'Hadron’s ChatGPT worker rejected its configuration.',
@@ -45,7 +46,7 @@ export const CODEX_FAILURE_REASONS = Object.freeze({
 export interface HadronCodexJobDiagnostic {
  exitCode:number|null;requests:number;completed:boolean;stage:string;category?:string
  elapsedMs?:number;captureCategory?:string;failure?:CodexGuardFailure
- receivedBytes?:number;eventCount?:number;lastEvent?:string;lastItem?:string;outputChars?:number
+ receivedBytes?:number;eventCount?:number;lastEvent?:string;lastItem?:string;outputChars?:number;transportCode?:string;upstreamStatus?:number
  providerCompleted?:boolean
 }
 export const CODEX_DEVICE_URL = 'https://auth.openai.com/codex/device'
@@ -365,13 +366,13 @@ export class HadronCodexRuntime {
       const content = await runHadronToolConversation({ session: input.hadronToolSession, task: input.userContent, signal,contextLength:input.contextLength,
         requestFits:(packet,instructions)=>hadronCodexRequestFits(packet,instructions,input.systemPrompt??undefined),
         generate: async (packet, instructions) => (await this.generateText({ ...input, hadronToolSession: undefined, signal,
-          systemPrompt: `${input.systemPrompt ?? ''}\n${instructions}`, history: [{ role: 'user', content: packet }], userContent: packet }, () => emit?.({ type: 'chunk', part: 'reasoning', delta: '' }))).content })
+          systemPrompt: `${input.systemPrompt ?? ''}\n${instructions}`, history: [{ role: 'user', content: packet }], userContent: packet }, () => emit?.({ type: 'chunk', part: 'reasoning', delta: '' }), false, true)).content })
       signal.throwIfAborted()
       emit?.({ type: 'chunk', part: 'text', delta: content })
       return { content }
     } finally { if(heartbeat)clearInterval(heartbeat);controller.abort(); this.toolJobs.delete(controller); this.jobCompletions.delete(done); finish() }
   }
-  private async generateText(input: ProviderGenerateInput, emit?: ProviderStreamEventHandler, webSearch=false): Promise<ProviderGenerateOutput> {
+  private async generateText(input: ProviderGenerateInput, emit?: ProviderStreamEventHandler, webSearch=false,recoverTransport=false): Promise<ProviderGenerateOutput> {
     if (input.requestPolicy !== 'single_attempt' || input.tools?.length || input.accessToken || input.accountId || input.railwayTurn?.attachmentsBase64?.length ||
       !this.allowedModels.has(input.modelName) || this.login || this.disconnecting || this.probe || this.jobs.size >= 2) throw new Error('Hadron ChatGPT job is not admitted')
     const messages = input.history.map(message => {
@@ -397,7 +398,7 @@ export class HadronCodexRuntime {
         completed:category==='completed',providerCompleted:result?.completed??false,stage:result?.stage??'preparing',
         category,captureCategory:captureResult?.category,elapsedMs:Date.now()-startedAt,failure:result?.failure,
         receivedBytes:result?.receivedBytes,eventCount:result?.eventCount,lastEvent:result?.lastEvent,
-        lastItem:result?.lastItem,outputChars:result?.outputChars})}catch{}
+        lastItem:result?.lastItem,outputChars:result?.outputChars,transportCode:result?.transportCode,upstreamStatus:result?.upstreamStatus})}catch{}
     }
     try {
       if (!(await this.status()).connected || epoch !== this.epoch) throw new Error('ChatGPT connection changed')
@@ -418,13 +419,19 @@ export class HadronCodexRuntime {
       record('completed')
       return { content: guarded.text, ...(webSearch?{raw:{webSources:guarded.webSources}}:{}) }
     } catch {
-      // Only an explicit upstream rejection is eligible for host-scheduled recovery.
       // Never expose response bodies, credentials or arbitrary provider error text.
       const rejected=guard?.result(),stage=rejected?.stage
       if(webSearch&&stage?.startsWith('search_receipt_missing')){record('search_receipt_missing');throw Error('ChatGPT did not execute web search with this model. Select a search-capable model and try again.')}
       if(rejected?.requests===1&&!rejected.completed&&!rejected.text&&(stage==='upstream_http_503'||stage==='upstream_http_429')){record(stage);throw new Error(`Hadron ChatGPT temporarily unavailable [${stage}]`)}
       const reason=deadline.aborted||captureResult?.category==='timeout'?'timeout':captureResult?.category==='output_limit'?'output_limit':input.signal?.aborted||this.closing?'cancelled':epoch!==this.epoch?'connection':rejected?.failure??(captureResult?.category==='configuration'?'configuration':captureResult&&captureResult.code!==0?'worker':'incomplete')
       record(reason)
+      // With no response data, the broker can retry this model step with a
+      // fresh worker. Its existing budget and tool receipts remain in force.
+      if(reason==='network'&&rejected?.retryableTransport&&rejected.requests===1&&!rejected.completed&&!rejected.receivedBytes){
+        const message=CODEX_FAILURE_REASONS.network_before_response
+        if(recoverTransport)throw Object.assign(new Error(message),{code:'hadron_retryable_transport'})
+        throw new Error(message+' No automatic retry was made.')
+      }
       throw new Error(CODEX_FAILURE_REASONS[reason]+' No automatic retry was made.')
     }
     finally { controller.abort(); guard?.close(); this.jobs.delete(controller); this.jobCompletions.delete(done); finish() }

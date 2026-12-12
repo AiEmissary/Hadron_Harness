@@ -45,6 +45,28 @@ it('forwards at most one inference request, including retry attempts', async () 
   expect(f.forward).toHaveBeenCalledOnce(); expect(f.violation).toHaveBeenCalledOnce()
   expect(f.guard.result().completed).toBe(false)
 })
+
+it('records the safe transport error code when the model request fails before any data arrives',async()=>{
+ const f=await fixture()
+ f.forward.mockRejectedValueOnce(new TypeError('private diagnostic',{cause:Object.assign(new Error('private socket details'),{code:'ECONNRESET'})}))
+ expect((await f.send()).status).toBe(502)
+ expect(f.guard.result()).toMatchObject({stage:'network_transport',failure:'network',transportCode:'ECONNRESET',receivedBytes:0,retryableTransport:true})
+ expect(JSON.stringify(f.guard.result())).not.toContain('private')
+ expect(f.forward).toHaveBeenCalledOnce()
+})
+
+it('records but does not offer recovery after response data begins streaming',async()=>{
+ const f=await fixture()
+ const error=Object.assign(new Error('private socket details'),{code:'UND_ERR_SOCKET'})
+ const stream=new ReadableStream<Uint8Array>({
+  start(controller){controller.enqueue(new TextEncoder().encode(frame(delta)))},
+  pull(controller){controller.error(error)},
+ })
+ f.forward.mockResolvedValueOnce(new Response(stream))
+ await f.send().then(response=>response.text()).catch(()=>{})
+ expect(f.guard.result()).toMatchObject({failure:'network',transportCode:'UND_ERR_SOCKET',upstreamStatus:200,retryableTransport:false})
+ expect(f.guard.result().receivedBytes).toBeGreaterThan(0)
+})
 it.each([
   [{ type: 'response.output_item.added', item: { type: 'function_call', name: 'shell' } }],
   [{ type: 'response.completed', response: { status: 'completed', output: [{ type: 'custom_tool_call', name: 'apply_patch' }] } }],

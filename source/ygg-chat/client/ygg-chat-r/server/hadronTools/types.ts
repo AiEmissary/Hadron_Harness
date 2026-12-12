@@ -189,10 +189,11 @@ export async function runHadronToolConversation(input: {
       if(isOversizedContextError(error)&&contextRetries++<2&&turn<maximum-1&&transcript.length>1){budget=Math.max(1024,Math.floor(budget/2));await condense(true);continue}
       // Trusted adapters mark only generation failures eligible for recovery.
       // No host tool is replayed: retry the next reply against the same task and saved receipts.
-      if((error as {code?:unknown})?.code==='hadron_retryable_generation'&&providerRetries<2&&turn<maximum-1&&(input.session.deadlineAt===undefined||input.session.deadlineAt-Date.now()>60000)){
+      const code=(error as {code?:unknown})?.code
+      if((code==='hadron_retryable_generation'||code==='hadron_retryable_transport')&&providerRetries<2&&turn<maximum-1&&(input.session.deadlineAt===undefined||input.session.deadlineAt-Date.now()>60000)){
         providerRetries++
-        if(transcript.length>1)await condense(true)
-        await recoveryDelay(750,undefined,{signal:input.signal})
+        if(code==='hadron_retryable_generation'&&transcript.length>1)await condense(true)
+        await recoveryDelay(code==='hadron_retryable_transport'?750*providerRetries:750,undefined,{signal:input.signal})
         continue
       }
       // An Agent run with saved work ends as Not finished instead of being discarded. After eligible bounded recovery, the user can continue.

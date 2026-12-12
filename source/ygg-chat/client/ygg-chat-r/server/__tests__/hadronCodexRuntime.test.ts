@@ -262,6 +262,38 @@ function streamJobFixture(events:unknown[],exitCode=0){
  return{runtime,run,forward,diagnostic,input:{requestPolicy:'single_attempt' as const,modelName:'fixture-model',history:[],userContent:'Synthetic task'}}
 }
 
+it('recovers a dropped model request in a continued tool job without repeating the previous tool',async()=>{
+ const complete=(text:string)=>({type:'response.completed',response:{status:'completed',output:[{type:'message',content:[{type:'output_text',text}]}]}})
+ const f=streamJobFixture([complete('{"answer":"The continued work is complete.","finished":true}')])
+ const tool=complete('{"tool":"powershell","arguments":{"command":"fixture"}}')
+ f.forward.mockResolvedValueOnce(new Response('data: '+JSON.stringify(tool)+'\n\n'))
+  .mockRejectedValueOnce(new TypeError('private diagnostic',{cause:Object.assign(new Error('reset'),{code:'ECONNRESET'})}))
+ const invoke=vi.fn(async()=>({success:true,result:'Existing tool receipt'})),condense=vi.fn()
+ const session=admitHadronToolSession({execution:'agent',requireCompletionStatus:true,instructions:'Use the fixture only',invoke,condense})
+ try{
+  await expect(f.runtime.generate({...f.input,userContent:'Continue from the saved results.',hadronToolSession:session})).resolves.toEqual({content:'The continued work is complete.'})
+  expect(f.forward).toHaveBeenCalledTimes(3)
+  expect(invoke).toHaveBeenCalledOnce()
+  expect(condense).not.toHaveBeenCalled()
+  const packets=(f.forward.mock.calls as unknown as [string,RequestInit][]).map(([,options])=>JSON.parse(JSON.parse(String(options.body)).input[0].content))
+  expect(packets[2].transcript).toEqual(packets[1].transcript)
+  expect(JSON.stringify(packets[2].transcript)).toContain('Existing tool receipt')
+  expect(f.diagnostic.mock.calls[1][0]).toMatchObject({category:'network',transportCode:'ECONNRESET',receivedBytes:0})
+  expect(f.diagnostic.mock.calls[2][0]).toMatchObject({category:'completed',requests:1})
+ }finally{await f.runtime.shutdown()}
+})
+
+it('bounds repeated before-response transport recovery to two extra model attempts',async()=>{
+ const f=streamJobFixture([])
+ f.forward.mockRejectedValue(new TypeError('private diagnostic',{cause:Object.assign(new Error('reset'),{code:'ECONNRESET'})}))
+ const invoke=vi.fn(),session=admitHadronToolSession({execution:'agent',instructions:'Use the fixture only',invoke})
+ try{
+  await expect(f.runtime.generate({...f.input,hadronToolSession:session})).rejects.toThrow('still failed after 2 bounded recovery attempts')
+  expect(f.forward).toHaveBeenCalledTimes(3)
+  expect(invoke).not.toHaveBeenCalled()
+ }finally{await f.runtime.shutdown()}
+})
+
 it('delivers a confirmed answer after a large reasoning stream through the real local guard',async()=>{
  const f=streamJobFixture([...Array.from({length:1100},()=>({type:'response.reasoning_summary_text.delta',delta:'r'.repeat(2048)})),{type:'response.completed',response:{status:'completed',output:[{type:'message',content:[{type:'output_text',text:'Completed synthetic report.'}]}]}}])
  try{

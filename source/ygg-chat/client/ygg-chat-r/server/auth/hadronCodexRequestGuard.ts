@@ -20,6 +20,9 @@ const diagnosticEvents = new Set(['response.created', 'response.in_progress', 'r
   'response.reasoning_summary_text.delta', 'response.reasoning_summary_text.done', 'response.reasoning_text.delta',
   'response.reasoning_text.done', 'response.web_search_call.in_progress', 'response.web_search_call.searching', 'response.web_search_call.completed'])
 const diagnosticItems = new Set(['message', 'reasoning', 'web_search_call', 'function_call', 'custom_tool_call'])
+const transientTransportCodes = new Set(['EAI_AGAIN','ECONNRESET','ECONNREFUSED','ECONNABORTED','EPIPE','ETIMEDOUT',
+  'ENETRESET','ENETUNREACH','EHOSTUNREACH','UND_ERR_SOCKET','UND_ERR_CONNECT_TIMEOUT','UND_ERR_HEADERS_TIMEOUT'])
+const diagnosticTransportCodes = new Set([...transientTransportCodes,'ENOTFOUND','UND_ERR_BODY_TIMEOUT','UND_ERR_ABORTED'])
 /** Per-invocation transport ceiling around the official CLI. Credentials are
  * forwarded in memory only; never returned to callers or stored in diagnostics.
  * No tool request can reach the model and no tool call can reach the CLI.
@@ -39,9 +42,11 @@ export async function startCodexRequestGuard(options: {
   let requests = 0, completed = false, text = '', violated = false, stage = 'waiting'
   const searchCalls=new Set<string>(),webSources:unknown[]=[]
   let lastEvent='',lastItem='',receivedBytes=0,eventCount=0,failure:CodexGuardFailure|undefined
+  let transportCode:string|undefined,upstreamStatus:number|undefined,retryableTransport=false
   const deny = () => { violated = true; options.onViolation() }
   const server = http.createServer(async (req, res) => {
     const reject = (status = 403) => { res.writeHead(status); res.end('{"error":{"message":"Hadron request policy rejected this operation"}}') }
+    let forwardedModelRequest=false
     try {
       const address = req.socket.remoteAddress
       if (address !== '127.0.0.1' || !req.url?.startsWith(secret + '/') || req.headers.upgrade) { reject(); return }
@@ -85,8 +90,10 @@ export async function startCodexRequestGuard(options: {
         input: messages, tools: options.webSearch ? [{type:'web_search',external_web_access:true}] : [], tool_choice: options.webSearch ? 'required' : 'none', parallel_tool_calls: false, store: false, stream: true,
         ...(options.webSearch?{include:['web_search_call.action.sources']}:{}), }
       for (const key of ['previous_response_id', 'conversation', 'context_management', 'background', 'metadata']) delete payload[key]
+      forwardedModelRequest=true
       const response = await (options.fetch ?? fetch)(upstream + '/responses', { method: 'POST', redirect: 'error',
         signal: options.signal, headers: { ...headers(req), 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify(payload) })
+      upstreamStatus=response.status
       stage = `upstream_http_${response.status}`
       if (!response.ok || !response.body) {
         await response.body?.cancel(); reject(502); deny(); return
@@ -161,7 +168,12 @@ export async function startCodexRequestGuard(options: {
       if(options.webSearch&&stage==='stream')stage='stream_rejected:'+lastEvent+(lastItem?':'+lastItem:'')
       const code = String(error?.cause?.code ?? error?.code ?? '')
       if (/CERT|ISSUER|SELF_SIGNED/.test(code)) {stage = 'network_tls';failure='network'}
-      else if (/ENOTFOUND|ECONN|ETIMEDOUT|UND_ERR/.test(code)) {stage = 'network_transport';failure='network'}
+      else if (diagnosticTransportCodes.has(code)||/ECONN|UND_ERR/.test(code)) {
+        stage = 'network_transport';failure='network'
+        transportCode=diagnosticTransportCodes.has(code)?code:undefined
+        retryableTransport=forwardedModelRequest&&!options.signal.aborted&&transientTransportCodes.has(code)&&
+          (upstreamStatus===undefined||upstreamStatus===200)&&receivedBytes===0
+      }
       else if (/redirect/i.test(error?.cause?.message ?? '')) {stage = 'network_redirect';failure='network'}
       else if (error?.message === 'Missing response body') stage = 'missing_body'
       else if (error?.message === 'Response too large') stage = 'body_limit'
@@ -179,7 +191,7 @@ export async function startCodexRequestGuard(options: {
   if (options.signal.aborted) close()
   return { baseUrl: `http://127.0.0.1:${address.port}${secret}`,
     result: () => ({ completed: completed && !violated, text, requests, stage, failure,
-      receivedBytes,eventCount,lastEvent,lastItem,outputChars:text.length,
+      receivedBytes,eventCount,lastEvent,lastItem,outputChars:text.length,transportCode,upstreamStatus,retryableTransport,
       ...(options.webSearch?{webSearchCalls:searchCalls.size,webSources}:{}) }),
     close: () => { options.signal.removeEventListener('abort', close); close() } }
 }

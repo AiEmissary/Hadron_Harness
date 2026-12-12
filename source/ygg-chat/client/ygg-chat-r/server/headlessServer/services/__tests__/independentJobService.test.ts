@@ -69,6 +69,16 @@ it('fences immediate Stop before dispatch and expires one job without rerun', as
     expect(f.generate).toHaveBeenCalledTimes(1)
   } finally { f.close() }
 })
+it('returns the safe provider reason for a failed Continue even when there is no answer text',async()=>{
+ const f=fixture()
+ const recovery='The model request still failed after 2 bounded recovery attempts.'
+ const failure='The connection to ChatGPT failed before any reply arrived.'
+ f.generate.mockRejectedValue(new Error(recovery+' '+failure+' Private provider details.'))
+ try{
+  await f.service.start('owner',{...f.a,task:'Continue'})
+  expect(f.service.transcript('owner','a')).toMatchObject({status:'failed',text:recovery+' '+failure})
+ }finally{f.close()}
+})
 it('rejects unapproved authority/models/owners and cannot adopt an interrupted job', async () => {
   const f = fixture()
   try {
