@@ -8,12 +8,12 @@ import type {WorkspaceRunRequest,WorkspaceRunEvent,WorkspaceRunHandle} from './w
 const handles:WorkspaceRunHandle[]=[]
 afterEach(()=>{for(const handle of handles)handle.dispose();handles.length=0})
 it('starts a fresh bounded continuous handover after a context failure instead of reusing its native context',async()=>{
- const input=request('continuous');input.continuation={compact:true};input.maxTurns=7
+ const input=request('continuous');input.continuation={compact:true};input.maxTurns=7;input.debateLevel=3
  input.path=[{id:'original',parentId:null,role:'user',state:'completed',text:'Finish the approved work.'},{id:'failed',parentId:'original',role:'assistant',agent:'b',text:'Saved evidence '+ 'details '.repeat(4000),state:'failed',origin:{kind:'continuous',id:'full-native-context',nodeId:'turn:8',fullContext:true}}]
  const view={id:input.id,state:'failed',reason:'context_limit',revision:1,workersEnded:true,turns:[],messages:[]} as unknown as ContinuousChatView
  const api={start:vi.fn(async()=>view),continueSaved:vi.fn()} as unknown as ContinuousChatApi,events:WorkspaceRunEvent[]=[]
  const handle=continuousWorkspaceTransport({api,workspaceId:'workspace',anchor:async()=>'anchor',remember:()=>{}}).create(input,event=>events.push(event));handles.push(handle);await handle.start()
- expect(api.continueSaved).not.toHaveBeenCalled();expect(api.start).toHaveBeenCalledWith(expect.objectContaining({maxTurns:7}))
+ expect(api.continueSaved).not.toHaveBeenCalled();expect(api.start).toHaveBeenCalledWith(expect.objectContaining({maxTurns:7,debateLevel:3}))
  const goal=(api.start as any).mock.calls[0][0].goal
  expect(goal.length).toBeLessThan(9000);expect(goal).toContain('Finish the approved work.');expect(goal).toContain('Earlier conversation was reduced')
  expect(events.at(-1)?.error).toContain('context_limit')

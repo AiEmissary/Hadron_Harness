@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useRef,useState,type ClipboardEvent,type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
-import {isHadronIncompleteRecord,HADRON_NEEDS_USER_PREFIX} from '../../../../../shared/hadronWorkOutcome'
+import {isHadronIncompleteRecord,HADRON_JOB_TIME_LIMIT,HADRON_TIME_LIMIT,HADRON_NEEDS_USER_PREFIX,HADRON_COMPLETION_UNCONFIRMED,HADRON_LEGACY_AGENT_INCOMPLETE} from '../../../../../shared/hadronWorkOutcome'
 import {ArrowDown,ArrowUp,Copy,GitBranch,MessageSquare,MoreHorizontal,Paperclip,Pencil,Share2,Square,Trash2,X} from 'lucide-react'
 import type {ParticipantOption} from '../../features/collaboration/setup'
 import {workspaceTranscriptPath,type WorkspaceChat,type WorkspaceMessage} from '../../features/collaboration/unifiedWorkspace'
@@ -27,6 +27,18 @@ export interface UnifiedChatSurfaceProps {
  onConfigure:WorkspaceMenuProps['onConfigure'];onFile():void;onFolder(mode?:'add'|'replace'):void;onRemoveFolder?(index?:number):void;
  onRemoveFile?(id:string):void;onLatest(id?:string):void;
  onSelect(id:string,multiple?:boolean):void;onSelection(ids:string[]):void;onMessageAction(action:MessageAction,ids:string[],excerpts?:MessageExcerpts):void;onScroll(top:number,following:boolean):void;
+}
+
+function replyEnding(message:WorkspaceMessage,detail?:string,visualFailed=false) {
+ if(message.role!=='assistant'||message.state==='running')return
+ if(message.state==='stopped')return {label:'Stopped'}
+ if(message.state!=='failed'&&!isHadronIncompleteRecord(message.text)&&!visualFailed)return
+ const startsWith=(prefix:string)=>message.text.startsWith(prefix)||detail?.startsWith(prefix)
+ if(message.text.includes(HADRON_NEEDS_USER_PREFIX)||detail?.includes(HADRON_NEEDS_USER_PREFIX))return {label:'Waiting for your response'}
+ if(startsWith(HADRON_JOB_TIME_LIMIT)||startsWith(HADRON_TIME_LIMIT))return {label:'Time limit reached',canContinue:true}
+ if(startsWith(HADRON_COMPLETION_UNCONFIRMED))return {label:'Completion unconfirmed'}
+ if(startsWith('Partly done')||startsWith(HADRON_LEGACY_AGENT_INCOMPLETE))return {label:'Work still pending',canContinue:true}
+ return {label:'Reply ended early'}
 }
 /** One transcript/composer/tree surface for all work types and permissions. */
 export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
@@ -211,7 +223,10 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
   <section className='hadron-v2-chat' aria-label='Conversation'>
    <div className='hadron-v2-transcript' ref={transcript} onScroll={event=>{const el=event.currentTarget;follow.current=el.scrollHeight-el.clientHeight-el.scrollTop<80;setAway(!follow.current);onScroll(el.scrollTop,follow.current)}}>
     {!path.length&&<div className='hadron-v2-empty'><MessageSquare size={66} strokeWidth={1}/><h2>Start a conversation</h2><p>Ask one or both agents a question. Files and folders are optional.</p><button onClick={()=>onFolder()}>Attach folder (optional)</button></div>}
-    {path.map(message=><article key={message.id} className={`hadron-v2-message ${message.role}`} data-message-id={message.id} onContextMenu={branchDraft?.messageId===message.id?undefined:event=>openContext(event,message,true)}>
+    {path.map(message=>{
+     const isLatest=message.id===latestMessage?.id
+     const ending=replyEnding(message,isLatest?error:undefined,visualsFor(message).some(visual=>visual.error))
+     return <article key={message.id} className={`hadron-v2-message ${message.role}`} data-message-id={message.id} onContextMenu={branchDraft?.messageId===message.id?undefined:event=>openContext(event,message,true)}>
      {branchDraft?.messageId===message.id?<form className='hadron-v2-branch-editor' aria-label='New branch' onSubmit={event=>{event.preventDefault();void sendBranch()}}>
       <small>New branch</small>
       <p className='hadron-v2-hint'>{message.role==='user'?'Edit this question to start an alternative branch. The original stays saved.':'Write a follow-up to this answer. The original conversation stays saved.'}</p>
@@ -231,11 +246,11 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
       {!message.activity?.length?<p>Waiting for the provider to report progress.</p>:<ul>{message.activity.map((item,index)=><li key={index}>{item.time&&Number.isFinite(Date.parse(item.time))&&<time dateTime={item.time}>{new Date(item.time).toLocaleTimeString()} · </time>}{item.label}{!item.label.endsWith(item.state)?` · ${item.state}`:''}</li>)}</ul>}
      </details>}
      {message.state==='running'&&<span role='status' className='hadron-v2-working'>{chat.jobState==='unknown'?'Checking saved task…':'Working…'}</span>}
-     {(message.state==='failed'||message.role==='assistant'&&message.state==='completed'&&(isHadronIncompleteRecord(message.text)||visualsFor(message).some(visual=>visual.error)))&&<strong role='status' className='hadron-v2-not-finished'>{message.state==='failed'&&message.id===path.at(-1)?.id&&waitingForUser?'Waiting for your answer':message.state==='failed'&&message.id===path.at(-1)?.id&&error?.startsWith('Partly done')?'Partly done':'Not finished'}</strong>}
-     {message.state==='stopped'&&<strong role='status' className='hadron-v2-not-finished'>Not finished · Stopped</strong>}
-     {message.role==='assistant'&&message.state==='completed'&&message.id===path.at(-1)?.id&&!isHadronIncompleteRecord(message.text)&&!visualsFor(message).some(visual=>visual.error)&&<strong role='status' className='hadron-v2-done'>✓ Done</strong>}
+     {ending&&<strong role='status' className='hadron-v2-not-finished'>{ending.label}</strong>}
+     {isLatest&&!busy&&ending?.canContinue&&<p className='hadron-v2-hint'>Should I continue? Send “continue” to pick up from the saved work.</p>}
+     {message.role==='assistant'&&message.state==='completed'&&isLatest&&!ending&&<strong role='status' className='hadron-v2-done'>✓ Done</strong>}
      </>}
-    </article>)}
+    </article>})}
    </div>
    {(away||path.length>0&&chat.selectedId!==path.at(-1)?.id)&&<button className='hadron-v2-latest' aria-label='Go to latest message' onClick={()=>{props.onLatest(path.at(-1)?.id);follow.current=true;setAway(false);onScroll(transcript.current?.scrollHeight??0,true);transcript.current?.scrollTo({top:transcript.current.scrollHeight,behavior:'smooth'})}}><ArrowDown size={18}/></button>}
    <div className='hadron-v2-composer' data-workspace-composer='true'>
@@ -306,14 +321,15 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
       const {x,y,author,color,ink}=layout.points.get(message.id)!
       const preview=message.role==='assistant'?workspaceVisualText(message.text)||(workspaceVisuals(message.text)[0]?.title??''):message.text
       const text=preview||(message.state==='running'?'Working…':message.role==='user'?'No question text':'No answer text')
+      const ending=replyEnding(message,message.id===latestMessage?.id?error:undefined)
       return <foreignObject key={message.id} x={(x-halfWidth)*treeZoom} y={(y-halfHeight)*treeZoom} width={workspaceTreeCard.width*treeZoom} height={workspaceTreeCard.height*treeZoom} style={{overflow:'visible'}}>
        <div className='hadron-v2-tree-item' onContextMenu={event=>openContext(event,message,false)} data-search-match={!!search.trim()&&message.text.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())}>
         {toolbar(message)}
         <button className='hadron-v2-tree-node' style={{'--branch-color':color,'--branch-ink':ink} as React.CSSProperties}
          aria-pressed={chat.selectedId===message.id||props.selectedIds?.has(message.id)===true}
-         aria-label={`${author} · ${text.slice(0,60)}`} onClick={event=>selectNode(message.id,event.ctrlKey||event.metaKey||event.shiftKey)}>
+         aria-label={`${author} · ${ending?ending.label+' · ':''}${text.slice(0,60)}`} onClick={event=>selectNode(message.id,event.ctrlKey||event.metaKey||event.shiftKey)}>
          <strong className='hadron-v2-tree-author'>{author}</strong>
-         <span className='hadron-v2-tree-preview'>{message.role==='assistant'&&(message.state==='failed'||message.state==='stopped'||isHadronIncompleteRecord(message.text))&&<strong>Not finished · </strong>}{text}</span>
+         <span className='hadron-v2-tree-preview'>{ending&&<strong>{ending.label} · </strong>}{text}</span>
         </button>
        </div>
       </foreignObject>

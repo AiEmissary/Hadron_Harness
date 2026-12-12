@@ -1,4 +1,5 @@
 import {isHadronProvider,type HadronProvider} from '../../../../../shared/hadronProviders'
+import {parseContinuousDebateLevel,type ContinuousDebateLevel} from '../../../../../shared/continuousChat'
 import type {WorkspaceContinuation,WorkspaceFailure} from '../../../../../shared/workspaceContinuation'
 
 export interface WorkspaceAttachment {id:string;name:string;text:string;image?:import('../../../../../shared/hadronImages').HadronImage;searchable?:true}
@@ -22,7 +23,7 @@ export interface WorkspaceMessage {
 export interface WorkspaceChat {
   id:string;projectId:string;title:string;workType:WorkspaceWorkType;permission:WorkspacePermission;
   nativeWorkspaceId?:string;instructions?:string;sharedContinuation?:boolean;peerChats?:Partial<Record<WorkspaceAgent,string>>;
-  agent:WorkspaceAgent;models:Partial<Record<WorkspaceAgent,WorkspaceModel>>;maxTurns:number;
+  agent:WorkspaceAgent;models:Partial<Record<WorkspaceAgent,WorkspaceModel>>;maxTurns:number;debateLevel?:ContinuousDebateLevel;
   draft:string;selectedId:string|null;messages:WorkspaceMessage[];scrollTop:number;followLatest:boolean;followBranch:boolean;
   jobId:string|null;jobState:'idle'|'running'|'stopping'|'unknown';
   folderDetached?:boolean;folderBookmarkSlot?:'a'|'b'|'shared'|'continuous';
@@ -56,7 +57,7 @@ export type UnifiedWorkspaceAction=
   |{type:'scroll';chatId:string;top:number;following?:boolean}
   |{type:'follow-updates';chatId:string;value:boolean}
   |{type:'select-message';chatId:string;id:string|null}
-  |{type:'configure';chatId:string;workType?:WorkspaceWorkType;agent?:WorkspaceAgent;permission?:WorkspacePermission;models?:WorkspaceChat['models'];maxTurns?:number}
+  |{type:'configure';chatId:string;workType?:WorkspaceWorkType;agent?:WorkspaceAgent;permission?:WorkspacePermission;models?:WorkspaceChat['models'];maxTurns?:number;debateLevel?:ContinuousDebateLevel}
   |{type:'folder';chatId:string;folder:WorkspaceChat['folder']}
   |{type:'native-job';chatId:string;job:WorkspaceNativeJob}
   |{type:'attachments';chatId:string;files:WorkspaceAttachment[]}
@@ -102,6 +103,7 @@ export function unifiedWorkspaceReducer(state:UnifiedWorkspaceState,action:Unifi
       if(chat.jobState!=='idle')throw Error('Wait for this reply to finish before changing its setup')
       const maxTurns=action.maxTurns??chat.maxTurns
       if(!Number.isSafeInteger(maxTurns)||maxTurns<1||maxTurns>100)throw Error('Choose 1 to 100 turns')
+      const debateLevel=action.debateLevel===undefined?chat.debateLevel:parseContinuousDebateLevel(action.debateLevel)
       const workType=action.workType??chat.workType,agent=action.agent??chat.agent
       if(action.agent&&Object.values(state.chats).some(other=>other.id!==chat.id&&other.jobState!=='idle'&&(other.workType!=='individual'||other.agent===agent)))throw Error('This agent already has work in progress')
       const models={...state.modelDefaults,...chat.models,...action.models}
@@ -112,7 +114,7 @@ export function unifiedWorkspaceReducer(state:UnifiedWorkspaceState,action:Unifi
         const model=peer?.models[agent]??Object.values(state.chats).reverse().find(item=>item.models[agent]?.provider&&item.models[agent]?.modelName)?.models[agent]
         if(model?.provider&&model.modelName)models[agent]={...model}
       }
-      next={...chat,workType,agent,sharedContinuation:workType==='individual'&&(chat.workType!=='individual'||chat.sharedContinuation||action.agent!==undefined)||undefined,permission:workType==='continuous'?'chat':action.permission??chat.permission,models,maxTurns};break
+      next={...chat,workType,agent,sharedContinuation:workType==='individual'&&(chat.workType!=='individual'||chat.sharedContinuation||action.agent!==undefined)||undefined,permission:workType==='continuous'?'chat':action.permission??chat.permission,models,maxTurns,debateLevel};break
     }
     case 'job':
       if(chat.jobState!=='idle'&&chat.jobId&&action.id&&chat.jobId!==action.id)throw Error('Existing work cannot be replaced')

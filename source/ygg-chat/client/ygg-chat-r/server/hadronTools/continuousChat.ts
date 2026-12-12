@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto'
 import {continuousPrompt,type ContinuousPromptPacket} from './continuousPrompt.js'
 import {continuousInputContext} from './continuousInputContext.js'
 import {consensusPacket,consensusReply,agreementCheckOffer,type ConsensusOffer} from './continuousConsensus.js'
-import {CONTINUOUS_INPUT_MAX_BYTES,type ContinuousChatInput,type ContinuousChatView,type ContinuousClosure,type ContinuousChatHistory,type ContinuousContinuationInput} from '../../../../shared/continuousChat.js'
+import {CONTINUOUS_INPUT_MAX_BYTES,parseContinuousDebateLevel,type ContinuousChatInput,type ContinuousChatView,type ContinuousClosure,type ContinuousChatHistory,type ContinuousContinuationInput} from '../../../../shared/continuousChat.js'
 interface Database {exec(sql:string):unknown;prepare(sql:string):any;close():void}
 export interface ContinuousBinding {runId:string;handle:string;streamId:string}
 interface Control {promise:Promise<void>;controller?:AbortController;handle?:string;ended:boolean;uncertain?:boolean}
@@ -65,7 +65,8 @@ export class ContinuousChatService {
   if(!value||!Number.isSafeInteger(value.maxTurns)||value.maxTurns<1||value.maxTurns>100||!Number.isSafeInteger(value.maxSeconds)||value.maxSeconds<10||value.maxSeconds>3600)throw Error('Choose 1–100 turns and 10–3600 seconds')
   if(value.providers&&(!['openaichatgpt','claudecode'].includes(value.providers.a)||!['openaichatgpt','claudecode'].includes(value.providers.b)))throw Error('Unsupported conversation provider')
   return {...(value.images!==undefined?{images:parseHadronImages(value.images)}:{}),id:bounded(value.id,128),workspaceId:bounded(value.workspaceId,128),anchorMessageId:bounded(value.anchorMessageId,128),goal:bounded(value.goal,CONTINUOUS_INPUT_MAX_BYTES),models:{a:bounded(value.models?.a,128),b:bounded(value.models?.b,128)},maxTurns:value.maxTurns,maxSeconds:value.maxSeconds,
-   ...(value.projectGrantId?{projectGrantId:bounded(value.projectGrantId,128)}:{}),...(value.providers?{providers:{a:value.providers.a,b:value.providers.b}}:{}),...(value.continuationOf?{continuationOf:bounded(value.continuationOf,128)}:{}),...(value.continuationInstruction?{continuationInstruction:bounded(value.continuationInstruction,CONTINUOUS_INPUT_MAX_BYTES)}:{})}
+   ...(value.projectGrantId?{projectGrantId:bounded(value.projectGrantId,128)}:{}),...(value.providers?{providers:{a:value.providers.a,b:value.providers.b}}:{}),...(value.debateLevel===undefined?{}:{debateLevel:parseContinuousDebateLevel(value.debateLevel)}),
+   ...(value.continuationOf?{continuationOf:bounded(value.continuationOf,128)}:{}),...(value.continuationInstruction?{continuationInstruction:bounded(value.continuationInstruction,CONTINUOUS_INPUT_MAX_BYTES)}:{})}
  }
  private admitted(input:ContinuousChatInput,role:'a'|'b'){const provider=input.providers?.[role]??'openaichatgpt';return this.deps.admitModel?this.deps.admitModel(provider,input.models[role]):provider==='openaichatgpt'&&this.deps.allowedModels.has(input.models[role])}
  private owned(owner:string,id:string){
@@ -89,7 +90,8 @@ export class ContinuousChatService {
  }
  continueSaved(owner:string,sourceId:string,raw:ContinuousContinuationInput):ContinuousChatView{
   const {row,input:source}=this.owned(owner,sourceId)
-  const input=this.input({...source,images:raw.images??source.images,projectGrantId:raw.projectGrantId,id:raw.id,models:raw.models,providers:raw.providers??source.providers,maxTurns:raw.maxTurns,maxSeconds:raw.maxSeconds,continuationOf:sourceId,continuationInstruction:raw.instruction?.trim()||undefined})
+  const input=this.input({...source,images:raw.images??source.images,projectGrantId:raw.projectGrantId,id:raw.id,models:raw.models,providers:raw.providers??source.providers,maxTurns:raw.maxTurns,maxSeconds:raw.maxSeconds,
+   debateLevel:raw.debateLevel===undefined?source.debateLevel:raw.debateLevel,continuationOf:sourceId,continuationInstruction:raw.instruction?.trim()||undefined})
   // A retried UI handoff checks the existing child; it never dispatches twice.
   const documents=raw.documents===undefined?this.documents(sourceId):parseHadronDocuments(raw.documents)
   if(this.db.prepare('SELECT 1 FROM hadron_continuous_sessions WHERE id=?').get(input.id))return this.create(owner,input,undefined,documents)
@@ -167,7 +169,7 @@ export class ContinuousChatService {
      }
      if(!older.length){this.state(id,'paused','context_budget');return}
      packet={kind:'continuous_memory',instruction:MEMORY_INSTRUCTION,goal:input.goal,previousMemory:memory??null,transcript:older,userMessages}
-    }else packet={kind:'continuous_conversation',goal:input.goal,speaker:role,turn:all.length+1,memory:memory??null,consensus:consensusPacket(consensusToken,peer),
+    }else packet={kind:'continuous_conversation',goal:input.goal,speaker:role,turn:all.length+1,memory:memory??null,consensus:consensusPacket(consensusToken,peer),debateLevel:input.debateLevel,
       transcript:all.slice(through).map((turn,index)=>({turn:through+index+1,speaker:turn.role,text:turn.text,provider:turn.provider,model:turn.model})),userMessages}
     packet.participants=participants
     const projected=continuousInputContext(packet,key=>this.db.prepare('SELECT through_character AS through,text FROM hadron_continuous_input_memory WHERE session_id=? AND source_key=?').get(id,key))

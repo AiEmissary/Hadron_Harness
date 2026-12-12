@@ -29,17 +29,31 @@ function make(authorizeRead?:()=>void){return new ContinuousChatService(db,{auth
 beforeEach(()=>{root=fs.mkdtempSync(path.join(os.tmpdir(),'hadron-continuous-'));db=new DatabaseSync(path.join(root,'chat.db'));calls=[];consensusResponse=undefined;hold=false;holdMemory=false;joinFails=false;rejections=0;holdRetry=false;holdJoin=false;claudeAdmitted=false;releaseJoin=()=>{};failureMessage='Hadron ChatGPT temporarily unavailable [upstream_http_503]';delays=[];release=()=>{};service=make()})
 afterEach(async()=>{await service.shutdown();if(path.dirname(root)!==fs.realpathSync(os.tmpdir())||!path.basename(root).startsWith('hadron-continuous-'))throw Error('Invalid cleanup root');fs.rmSync(root,{recursive:true,force:true})})
 async function wait(condition:()=>boolean){for(let step=0;step<500;step++){if(condition())return;await new Promise(resolve=>setImmediate(resolve))}throw Error('Conversation did not settle')}
+it('uses the chosen intensity for both agents and inherits it on a saved continuation',async()=>{
+ expect(()=>service.start('owner',{...input(),debateLevel:0 as never})).toThrow('1 to 5')
+ service.start('owner',{...input(),maxTurns:2,debateLevel:5})
+ await wait(()=>service.status('owner','conversation').workersEnded)
+ expect(service.status('owner','conversation').input.debateLevel).toBe(5)
+ expect(calls.map(call=>call.role)).toEqual(['a','b'])
+ for(const call of calls)expect(call.prompt).toContain('Cross-examine the peer’s strongest case')
+ service.continueSaved('owner','conversation',{id:'inherited',models:input().models,maxTurns:1,maxSeconds:60})
+ await wait(()=>service.status('owner','inherited').workersEnded)
+ expect(calls.at(-1).prompt).toContain('Debate intensity 5/5')
+ service.continueSaved('owner','inherited',{id:'constructive',models:input().models,maxTurns:1,maxSeconds:60,debateLevel:1})
+ await wait(()=>service.status('owner','constructive').workersEnded)
+ expect(calls.at(-1).prompt).toContain('Give fair, constructive feedback')
+})
 it('carries a real composed text attachment through the workspace transport into native continuation and both agents',async()=>{
  service.start('owner',{...input(),maxTurns:2});await wait(()=>service.status('owner','conversation').workersEnded)
  const supplied='Original attached report. '+ 'Figures, units and qualifications. '.repeat(300)
  const context=composeSharedContext('',[{id:'report',name:'report.txt',text:supplied}])
- const request:WorkspaceRunRequest={id:'native-ui-follow-up',chatId:'ui',projectId:'project',workType:'continuous',permission:'chat',agent:'a',models:{a:{provider:'openaichatgpt',modelName:'model-a'},b:{provider:'openaichatgpt',modelName:'model-b'}},maxTurns:2,folder:undefined,answerId:'reply',question:{id:'question',parentId:'last',role:'user',text:'Read the text file, compare and reach consensus.',context,state:'completed'},path:[{id:'last',parentId:null,role:'assistant',text:'Previous consensus.',state:'completed',origin:{kind:'continuous',id:'conversation',nodeId:'turn:2',fullContext:true}}]}
+ const request:WorkspaceRunRequest={id:'native-ui-follow-up',chatId:'ui',projectId:'project',workType:'continuous',permission:'chat',agent:'a',models:{a:{provider:'openaichatgpt',modelName:'model-a'},b:{provider:'openaichatgpt',modelName:'model-b'}},maxTurns:2,debateLevel:4,folder:undefined,answerId:'reply',question:{id:'question',parentId:'last',role:'user',text:'Read the text file, compare and reach consensus.',context,state:'completed'},path:[{id:'last',parentId:null,role:'assistant',text:'Previous consensus.',state:'completed',origin:{kind:'continuous',id:'conversation',nodeId:'turn:2',fullContext:true}}]}
  const api={start:async value=>service.start('owner',value),continueSaved:async(id,value)=>service.continueSaved('owner',id,value),status:async id=>service.status('owner',id),stop:async id=>service.stop('owner',id)} as ContinuousChatApi
  const events:any[]=[],before=calls.length,handle=continuousWorkspaceTransport({api,workspaceId:'workspace',anchor:async()=>'anchor',remember:()=>{},pollMs:100000}).create(request,event=>events.push(event))
  try{
   await handle.start();await wait(()=>service.status('owner',request.id).workersEnded);await handle.recover()
   const fresh=calls.slice(before);expect(fresh).toHaveLength(2)
-  for(const call of fresh){expect(call.packet.userMessages.at(-1).text).toBe(request.question.text+'\n\n'+context);expect(call.prompt).toContain(supplied);expect(call.prompt.match(/Original attached report\./g)).toHaveLength(1)}
+  for(const call of fresh){expect(call.packet.userMessages.at(-1).text).toBe(request.question.text+'\n\n'+context);expect(call.prompt).toContain(supplied);expect(call.prompt.match(/Original attached report\./g)).toHaveLength(1);expect(call.prompt).toContain('Debate intensity 4/5')}
   expect(events.at(-1).state).toBe('completed');expect(events.at(-1).replies).toHaveLength(2)
   expect(request.question.context).toBe(context)
  }finally{handle.dispose()}

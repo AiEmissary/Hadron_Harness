@@ -11,7 +11,8 @@ export interface ContinuationServices {
 export async function continuationScope(chat:WorkspaceChat,anchorId:string){
  const source=JSON.stringify([chat.projectId,chat.id,chat.nativeWorkspaceId,chat.workType,chat.agent,(['a','b'] as const).map(slot=>[slot,chat.models[slot]?.provider,chat.models[slot]?.modelName]),chat.permission,chat.maxTurns,chat.instructions,
  chat.folder?.paths??(chat.folder?[chat.folder.label]:[]),chat.folderDetached===true,
- (chat.attachments??[]).filter(file=>file.searchable).map(file=>[file.id,file.name,file.text]),workspaceMessagePath({...chat,selectedId:anchorId}).map(message=>[message.id,message.parentId,message.role,message.agent,message.provider,message.modelName,message.text,message.context,message.note,message.edited===true,message.failure,message.images?.map(image=>[image.id,image.name,image.dataUrl])])])
+ (chat.attachments??[]).filter(file=>file.searchable).map(file=>[file.id,file.name,file.text]),workspaceMessagePath({...chat,selectedId:anchorId}).map(message=>[message.id,message.parentId,message.role,message.agent,message.provider,message.modelName,message.text,message.context,message.note,message.edited===true,message.failure,message.images?.map(image=>[image.id,image.name,image.dataUrl])]),
+ ...(chat.workType==='continuous'&&chat.debateLevel&&chat.debateLevel!==1?[chat.debateLevel]:[])])
  return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(source)))].map(n=>n.toString(16).padStart(2,'0')).join('')
 }
 export class WorkspaceContinuations {

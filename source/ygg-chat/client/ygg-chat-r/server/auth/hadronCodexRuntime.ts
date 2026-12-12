@@ -350,6 +350,11 @@ export class HadronCodexRuntime {
     const signal = AbortSignal.any([controller.signal, timeout, ...(input.signal ? [input.signal] : [])])
     let finish!: () => void
     const done = new Promise<void>(resolve => { finish = resolve }); this.jobCompletions.add(done)
+    // Independent jobs own a hard deadline. Keep the outer inactivity timer
+    // from ending the reserved report window during a slow tool or model step.
+    const heartbeat=input.hadronToolSession.toolCutoffAt!==undefined?setInterval(()=>{
+      if(!signal.aborted)emit?.({type:'chunk',part:'reasoning',delta:''})
+    },30_000):undefined
     try {
       input.hadronToolSession.bindWebSearch?.(async(query,_options,searchSignal)=>{
         try{
@@ -364,7 +369,7 @@ export class HadronCodexRuntime {
       signal.throwIfAborted()
       emit?.({ type: 'chunk', part: 'text', delta: content })
       return { content }
-    } finally { controller.abort(); this.toolJobs.delete(controller); this.jobCompletions.delete(done); finish() }
+    } finally { if(heartbeat)clearInterval(heartbeat);controller.abort(); this.toolJobs.delete(controller); this.jobCompletions.delete(done); finish() }
   }
   private async generateText(input: ProviderGenerateInput, emit?: ProviderStreamEventHandler, webSearch=false): Promise<ProviderGenerateOutput> {
     if (input.requestPolicy !== 'single_attempt' || input.tools?.length || input.accessToken || input.accountId || input.railwayTurn?.attachmentsBase64?.length ||

@@ -128,19 +128,51 @@ it('admits Claude separately and retains the provider on independent jobs',async
 it('gives tool jobs an agent deadline before the hard stop so a final or partial report can be saved', async () => {
   const { admitHadronToolSession } = await import('../../../hadronTools/types.js')
   const { independentJobReportMarginMs } = await import('../collaboration/independentJobService.js')
-  const f = fixture(300000)
+  const f = fixture(600000)
   const sessions: any[] = []
   const service = new IndependentJobService({ ...f.deps, toolSession: () => admitHadronToolSession({ instructions: 'x', invoke: async () => null }) })
   f.generate.mockImplementation(async (_provider: unknown, input: any) => { sessions.push(input.hadronToolSession); return { content: 'Tool job output' } })
   const before = Date.now()
   try {
     await service.start('owner', { ...f.a, toolMode: 'web' })
-    expect(independentJobReportMarginMs(300000)).toBe(30000)
+    expect(independentJobReportMarginMs(600000)).toBe(60000)
     expect(independentJobReportMarginMs(1000)).toBe(250)
     expect(sessions).toHaveLength(1)
-    expect(sessions[0].deadlineAt).toBeGreaterThanOrEqual(before + 270000)
-    expect(sessions[0].deadlineAt).toBeLessThanOrEqual(Date.now() + 270000)
+    expect(sessions[0].deadlineAt).toBeGreaterThanOrEqual(before + 600000)
+    expect(sessions[0].deadlineAt).toBeLessThanOrEqual(Date.now() + 600000)
+    expect(sessions[0].toolCutoffAt).toBe(sessions[0].deadlineAt - 60000)
   } finally { f.close() }
+})
+it('saves timed-out tool progress to the transcript, journal and explicit follow-up context', async () => {
+  const { admitHadronToolSession,runHadronToolConversation } = await import('../../../hadronTools/types.js')
+  const f = fixture(500), directory = mkdtempSync(path.join(os.tmpdir(),'hadron-job-timeout-'))
+  const deps = {...f.deps,journal:new AgentJobJournal(directory),toolSession:()=>admitHadronToolSession({
+    execution:'agent',requireCompletionStatus:true,instructions:'Inspect the fixture',invoke:async()=>({success:true,path:'fixture.ts'})
+  })}
+  let requests=0
+  f.generate.mockImplementation(async (_provider,input)=>({content:await runHadronToolConversation({
+    session:input.hadronToolSession,task:input.userContent,signal:input.signal,
+    generate:async()=>{
+      requests++
+      if(requests===1)return '{"tool":"read_file","arguments":{"path":"fixture.ts"}}'
+      if(requests===2)return '{"answer":"Read the fixture. The test remains.","finished":false}'
+      return new Promise<string>((_,reject)=>input.signal.addEventListener('abort',()=>reject(input.signal.reason),{once:true}))
+    }
+  })}))
+  try{
+    await new IndependentJobService(deps).start('owner',{...f.a,toolMode:'web'})
+    const reopened=new IndependentJobService(deps)
+    const saved=reopened.transcript('owner','a')
+    expect(saved?.status).toBe('failed')
+    expect(saved?.text).toContain('Hadron’s time limit was reached.')
+    expect(saved?.text).toContain('Read the fixture. The test remains.')
+    expect(saved?.text).toContain('Recent tool results')
+    expect(saved?.text).toContain('fixture.ts')
+    expect(reopened.journal('owner','a')?.markdown).toContain('Hadron’s time limit was reached.')
+    expect(reopened.continuity('owner','a').context).toContain('Read the fixture. The test remains.')
+    expect(requests).toBe(3)
+    expect(f.generate).toHaveBeenCalledOnce()
+  }finally{f.close();rmSync(directory,{recursive:true,force:true})}
 })
 it('starts a job carrying a large document and 20 pictures, and restores both from the saved job', async () => {
   const { admitHadronToolSession } = await import('../../../hadronTools/types.js')

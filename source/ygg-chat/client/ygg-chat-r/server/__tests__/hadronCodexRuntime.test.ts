@@ -41,6 +41,23 @@ it('uses the collaboration deadline for the ChatGPT tool loop',async()=>{
   expect(session.invoke).toHaveBeenCalledTimes(1)
  }finally{await runtime.shutdown();timeout.mockRestore()}
 })
+it('lets a ChatGPT final report finish after the old nine-and-a-half-minute cutoff',async()=>{
+ const {runtime}=fixture(),start=Date.now()
+ runtime.allowedModels.add('gpt-6.3-astra')
+ const clock=vi.spyOn(Date,'now').mockReturnValue(start+541000)
+ const timeout=vi.spyOn(AbortSignal,'timeout').mockImplementation(()=>new AbortController().signal)
+ const session=admitHadronToolSession({execution:'agent',instructions:'Summarise the work',toolCutoffAt:start+540000,deadlineAt:start+600000,invoke:vi.fn()})
+ vi.spyOn(runtime as any,'generateText').mockImplementation(async input=>{
+  expect(JSON.parse(input.userContent).finalAnswerRequired).toBe(true)
+  clock.mockReturnValue(start+595000)
+  return {content:'{"answer":"Finished the report.","finished":true}'}
+ })
+ try{
+  await expect(runtime.generate({modelName:'gpt-6.3-astra',requestPolicy:'single_attempt',history:[],userContent:'Report',hadronToolSession:session})).resolves.toMatchObject({content:'Finished the report.'})
+  expect(timeout).toHaveBeenCalledWith(59000)
+  expect(session.invoke).not.toHaveBeenCalled()
+ }finally{await runtime.shutdown();timeout.mockRestore();clock.mockRestore()}
+})
 it('uses a separate home and drops inherited API keys, profiles and Node injection', () => {
   const env = hadronCodexEnvironment(profile, { PATH: 'fixture-path', OPENAI_API_KEY: 'private', CODEX_HOME: 'other', NODE_OPTIONS: 'injected', HTTP_PROXY: 'proxy' })
   expect(env.CODEX_HOME).toBe(path.join(profile, 'codex-runtime'))

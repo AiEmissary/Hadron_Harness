@@ -10,6 +10,7 @@ export const HADRON_NEEDS_USER_PREFIX = 'Waiting for you — the agent paused be
 export const HADRON_REQUEST_FAILED_PREFIX = 'Not finished — the model request failed before the agent could give its final answer.'
 export const HADRON_UNUSABLE_REPLY = 'Not finished — the agent twice replied in a format Hadron could not use, so Hadron stopped it. This is not something you need to fix. What it did is saved; send "continue" to retry.'
 export const HADRON_TIME_LIMIT = 'Not finished — the task time limit was reached before a final answer. Saved work is available.'
+export const HADRON_JOB_TIME_LIMIT = 'Hadron’s time limit was reached.'
 export const HADRON_REQUEST_LIMIT = 'Not finished — the tool request limit was reached before a final answer. Saved work is available.'
 export const HADRON_CONTEXT_LIMIT = 'Not finished — the available context could not hold the task and its evidence. Saved work is available.'
 
@@ -59,5 +60,5 @@ export function hadronOutcomeNeedsUser(error:string|null|undefined):boolean{retu
 /** Recognise only Hadron's historical host-generated partial records, not ordinary model wording. */
 export function isHadronIncompleteRecord(text:string):boolean{
  return text.startsWith('Work stopped at the request or context limit before a final answer was produced.')||
-  text.startsWith('### Partial research — limit reached')||text.startsWith('Not finished — Hadron stopped before a final answer was produced.')
+  text.startsWith('### Partial research — limit reached')||text.startsWith('Not finished — Hadron stopped before a final answer was produced.')||text.startsWith(HADRON_JOB_TIME_LIMIT)
 }

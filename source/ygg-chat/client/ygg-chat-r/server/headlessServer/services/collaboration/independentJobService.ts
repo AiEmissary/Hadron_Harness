@@ -1,4 +1,5 @@
 import { admittedHadronModel, isHostedChatProvider, type HadronProvider } from '../../../../../../shared/hadronProviders.js'
+import { HADRON_JOB_TIME_LIMIT, HADRON_TIME_LIMIT, hadronAgentOutcomeFailure } from '../../../../../../shared/hadronWorkOutcome.js'
 import { parseIndependentJob, type IndependentJobInput, type IndependentJobStatus, type IndependentJobTree } from '../../../../../../shared/independentJobs.js'
 import type { IndependentJobsRepo } from '../../persistence/independentJobsRepo.js'
 import type { SubagentRunRepo } from '../../persistence/subagentRunRepo.js'
@@ -9,11 +10,18 @@ import { proposalHash } from './proposalCheckpoints.js'
 import type { AgentJobJournal } from './agentJobJournal.js'
 import { buildJobContinuity } from './jobContinuity.js'
 import { isHadronToolSession, withHadronToolDeadline } from '../../../hadronTools/types.js'
+import { hadronTimeFailure } from './timeFailure.js'
 
-/** Time reserved between the agent's own deadline and the hard stop, so a final or partial report can still be saved. */
-export function independentJobReportMarginMs(deadlineMs: number): number { return Math.min(30_000, Math.floor(deadlineMs / 4)) }
+/** Time for final reporting, with no new tool calls. */
+export function independentJobReportMarginMs(deadlineMs: number): number { return Math.min(60_000, Math.floor(deadlineMs / 4)) }
 
-interface ActiveJob { controller: AbortController; promise: Promise<void>; handle?: string }
+interface ActiveJob { controller: AbortController; promise: Promise<void>; handle?: string; progress?: string }
+
+function timeLimitReport(text?:string|null):string {
+  if (text?.startsWith(HADRON_JOB_TIME_LIMIT)) return text
+  return [HADRON_JOB_TIME_LIMIT, text!==HADRON_TIME_LIMIT&&text?.trim(),
+    'To continue, use the saved results to identify the next unfinished step. Check the current state before repeating any commands.'].filter(Boolean).join('\n\n')
+}
 /** One job owns exactly one protected provider attempt. No shared task, context or cancellation. */
 export class IndependentJobService {
   private readonly active = new Map<string, ActiveJob>()
@@ -29,7 +37,7 @@ export class IndependentJobService {
     const row = this.deps.jobs.get(id, ownerId); if (!row) return
     const config = JSON.parse(row.config_json), run = row.run_id ? this.deps.runs.getRunById(row.run_id) : null
     const progress = row.stream_id ? this.deps.visibleProgress?.(row.stream_id) : undefined
-    const text = run?.final_response || (progress?.text ? `${progress.truncated ? '[Retained stream excerpt; earlier text may be missing.]\n' : ''}${progress.text}` : '')
+    const text = run?.final_response || (progress?.text ? `${progress.truncated ? '[Retained stream excerpt; earlier text may be missing.]\n' : ''}${progress.text}` : this.active.get(id)?.progress ?? '')
     try {
       this.deps.journal.checkpoint({ ownerId, jobId: id, participantId: 'independent', task: config.task, context: config.context,
         provider: config.provider, modelName: config.modelName, status: row.status, revision: row.revision, runId: row.run_id, text, toolMode: config.toolMode, agentLabel: this.deps.jobs.agentLabel(id, ownerId), branch: this.deps.jobs.branchReference(id, ownerId) })
@@ -105,16 +113,19 @@ export class IndependentJobService {
   private async execute(ownerId: string, input: IndependentJobInput, deadlineMs: number, entry: ActiveJob, conversationHistory: Array<{ role: 'user' | 'assistant'; content: string; status?: string }>): Promise<void> {
     const { signal } = entry.controller
     let timedOut = false, completed = false
-    const startedAt = Date.now()
+    const deadlineAt = Date.now() + deadlineMs
     const timer = setTimeout(() => { timedOut = true; entry.controller.abort(); if (entry.handle) this.deps.agents.cancel(entry.handle) }, deadlineMs)
     const journalTimer = this.deps.journal ? setInterval(() => { try { this.checkpoint(ownerId, input.id) } catch { /* Explicit journal read reports storage failure; inference is not relaunched. */ } }, 5000) : undefined
     try {
       this.checkpoint(ownerId, input.id)
       signal.throwIfAborted(); this.authorize(ownerId, input)
-      // Tell the tool loop about the job deadline so it asks for a final answer before the hard stop below aborts it.
       const baseSession = input.toolMode ? this.deps.toolSession!(ownerId, input) : undefined
       const toolSession = baseSession && isHadronToolSession(baseSession)
-        ? withHadronToolDeadline(baseSession, startedAt + deadlineMs - independentJobReportMarginMs(deadlineMs)) : baseSession
+        ? withHadronToolDeadline(baseSession, deadlineAt) : baseSession
+      if (isHadronToolSession(toolSession) && toolSession.deadlineAt!==undefined) {
+        toolSession.toolCutoffAt = toolSession.deadlineAt - independentJobReportMarginMs(deadlineMs)
+        toolSession.saveProgress = text => { entry.progress = text }
+      }
       const child = await this.deps.agents.spawnDetached({ conversationId: input.conversationId, parentMessageId: input.anchorMessageId,
         images:input.images, prompt: JSON.stringify({ schemaVersion: 1, task: input.task, context: input.context, ...(conversationHistory.length ? { conversationHistory } : {}) }),
         systemPrompt: isHostedChatProvider(input.provider) ? 'Answer the user’s task in the supplied JSON. Reply in plain text.' : buildHadronWorkerPrompt('independent_job'),
@@ -138,7 +149,15 @@ export class IndependentJobService {
       if (entry.handle) { this.deps.agents.cancel(entry.handle); await this.deps.agents.waitForTerminal(entry.handle) }
       const latest = this.deps.jobs.get(input.id, ownerId)
       if (latest?.status === 'stopping' || (signal.aborted && !timedOut)) this.deps.jobs.finish(input.id, ownerId, 'cancelled')
-      else this.deps.jobs.finish(input.id, ownerId, completed && !timedOut ? 'completed' : 'failed')
+      else {
+        const run = latest?.run_id ? this.deps.runs.getRunById(latest.run_id) : null
+        if (run && (timedOut || (input.toolMode && hadronTimeFailure(run.error ?? '')))) {
+          const report = run.final_response?.trim()
+          this.deps.runs.updateRun(run.id, { error:HADRON_TIME_LIMIT,
+            finalResponse:timeLimitReport(report && report!==HADRON_TIME_LIMIT ? report : entry.progress) })
+        }
+        this.deps.jobs.finish(input.id, ownerId, completed && !timedOut ? 'completed' : 'failed')
+      }
       try { this.checkpoint(ownerId, input.id) } catch { /* Preserve canonical completion even if local storage becomes unavailable. */ }
     }
   }
@@ -147,7 +166,10 @@ export class IndependentJobService {
     if (!status?.runId || !['completed','cancelled','failed','interrupted'].includes(status.status)) return null
     const run = this.deps.runs.getRunById(status.runId)
     if (!run || run.conversation_id !== status.conversationId || !['completed','aborted','error'].includes(run.status)) return null
-    const text = run.final_response ?? this.deps.runs.getMessages(run.id).filter(message => message.role === 'assistant').map(message => message.content ?? '').join('\n\n')
+    const saved = run.final_response ?? this.deps.runs.getMessages(run.id).filter(message => message.role === 'assistant').map(message => message.content ?? '').join('\n\n')
+    const failure = status.status==='failed' ? hadronAgentOutcomeFailure(run.error ?? '') : undefined
+    const text = status.status==='failed' && status.toolMode && hadronTimeFailure(run.error ?? '') ? timeLimitReport(saved)
+      : failure && !saved.startsWith(failure) ? [failure,saved].filter(Boolean).join('\n\n') : saved
     if (text.length > 1_000_000) throw new Error('Job output exceeds recovery limit')
     return { schemaVersion: 1, id, status: status.status, text, verified: false }
   }

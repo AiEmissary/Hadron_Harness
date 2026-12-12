@@ -90,6 +90,34 @@ it('does not dispatch another request to clarify completion near the task deadli
  expect(generate).toHaveBeenCalledOnce();expect(current.outcome?.incompleteReason).toBe('completion_unconfirmed')
 })
 
+it('rejects a tool request received at the cutoff and uses the remaining time for a report',async()=>{
+ const started=Date.now(),cutoff=started+540000,deadlineAt=started+600000
+ let now=started
+ const clock=vi.spyOn(Date,'now').mockImplementation(()=>now)
+ const saveProgress=vi.fn(),current=session({toolCutoffAt:cutoff,deadlineAt,saveProgress})
+ const generate=vi.fn(async(raw:string)=>{
+  const packet=JSON.parse(raw)
+  if(generate.mock.calls.length===1)return JSON.stringify({tool:'read_file',arguments:{path:'fixture.ts'}})
+  if(generate.mock.calls.length===2){
+   expect(packet.finalAnswerRequired).toBe(false)
+   now=cutoff
+   return JSON.stringify({tool:'edit_file',arguments:{path:'fixture.ts'}})
+  }
+  expect(packet.finalAnswerRequired).toBe(true)
+  expect(packet.timeRemainingMs).toBe(60000)
+  expect(packet.transcript.at(-1).content).toContain('tool window closed')
+  now=deadlineAt-1000
+  return JSON.stringify({answer:'The fixture is already correct.',finished:true})
+ })
+ try{
+  expect(await runHadronToolConversation({session:current,task:'Inspect the fixture',signal:controller(),generate})).toBe('The fixture is already correct.')
+  expect(current.invoke).toHaveBeenCalledOnce()
+  expect(current.invoke).toHaveBeenCalledWith('read_file',{path:'fixture.ts'},expect.any(AbortSignal))
+  expect(saveProgress).toHaveBeenCalledWith(expect.stringContaining('fixture.ts'))
+  expect(current.outcome?.incompleteReason).toBeUndefined()
+ }finally{clock.mockRestore()}
+})
+
 it('honours Stop during the outcome correction before another request or operation',async()=>{
  const current=session(),stop=new AbortController(),generate=vi.fn(async()=>{stop.abort();return JSON.stringify({answer:'Partial findings.'})})
  await expect(runHadronToolConversation({session:current,task:'Investigate',signal:stop.signal,generate})).rejects.toThrow()

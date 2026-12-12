@@ -4,14 +4,15 @@ import {ContinueWhen} from './ContinueWhen'
 import type {ContinuationPolicy} from '../../../../../shared/workspaceContinuation'
 import {useEffect,useRef,type ReactNode} from 'react'
 import type {ParticipantOption} from '../../features/collaboration/setup'
-import type {WorkspaceAgent,WorkspaceChat,WorkspaceModel,WorkspacePermission,WorkspaceWorkType} from '../../features/collaboration/unifiedWorkspace'
+import type {UnifiedWorkspaceAction,WorkspaceAgent,WorkspaceChat,WorkspaceModel,WorkspaceWorkType} from '../../features/collaboration/unifiedWorkspace'
 import {hadronProviderLabel,hostedChatModels,isHostedChatProvider} from '../../../../../shared/hadronProviders'
+import {CONTINUOUS_DEBATE_LEVELS,parseContinuousDebateLevel} from '../../../../../shared/continuousChat'
 
 export interface WorkspaceMenuProps {
  open:boolean;chat:WorkspaceChat;providers:ReadonlyArray<ParticipantOption>;connections?:ReactNode;
  onClose():void;
  onContinueWhen?(policy:ContinuationPolicy):Promise<void>;onCancelContinuation?():void;
- onConfigure(next:{workType?:WorkspaceWorkType;agent?:WorkspaceAgent;permission?:WorkspacePermission;models?:WorkspaceChat['models'];maxTurns?:number}):void;
+ onConfigure(next:Omit<Extract<UnifiedWorkspaceAction,{type:'configure'}>,'type'|'chatId'>):void;
 }
 /** The requested setup controls live exclusively in the composer's three-dot pop-up. */
 export function WorkspaceMenu({open,chat,providers,connections,onClose,onConfigure,onContinueWhen,onCancelContinuation}:WorkspaceMenuProps){
@@ -40,7 +41,15 @@ export function WorkspaceMenu({open,chat,providers,connections,onClose,onConfigu
   <p className='hadron-v2-hint'>{hostedSelected?'Hosted text chat sends your message and recent branch text. Tools and attached files are unavailable.':chat.permission==='chat'?'Chat, search online and read public pages or attached files.':'Search online, read public pages, change files and run project work in your chosen folder.'}</p>
   <ContinueWhen chat={chat} onContinue={onContinueWhen} onCancel={onCancelContinuation}/>
   {!hostedSelected&&<WebToolStatus/>}
-  {chat.workType==='continuous'&&<section aria-label='Conversation turn limit' className='hadron-v2-turn-limit'><label>Conversation turns<input aria-label='Conversation turns' type='number' min={1} max={100} value={chat.maxTurns} disabled={busy} onChange={event=>{const maxTurns=Number(event.target.value);if(Number.isInteger(maxTurns)&&maxTurns>=1&&maxTurns<=100)onConfigure({maxTurns})}}/></label><p className='hadron-v2-hint'>Stops when both agents agree on a conclusion, or at your turn limit (up to 100).</p></section>}
+  {chat.workType==='continuous'&&<section aria-label='Continuous conversation settings' className='hadron-v2-turn-limit'>
+   <label>Debate intensity<select value={parseContinuousDebateLevel(chat.debateLevel)} disabled={busy}
+    onChange={event=>onConfigure({debateLevel:parseContinuousDebateLevel(Number(event.target.value))})}>
+    {CONTINUOUS_DEBATE_LEVELS.map(level=><option key={level.value} value={level.value}>{level.value} · {level.label}</option>)}
+   </select></label>
+   <p className='hadron-v2-hint'>Sets how hard both agents challenge each other’s claims.</p>
+   <label>Conversation turns<input aria-label='Conversation turns' type='number' min={1} max={100} value={chat.maxTurns} disabled={busy} onChange={event=>{const maxTurns=Number(event.target.value);if(Number.isInteger(maxTurns)&&maxTurns>=1&&maxTurns<=100)onConfigure({maxTurns})}}/></label>
+   <p className='hadron-v2-hint'>Stops when both agents agree on a conclusion, or at your turn limit (up to 100).</p>
+  </section>}
   {(chat.workType==='individual'?[chat.agent]:['a','b'] as const).map(agent=><fieldset key={agent} disabled={busy}>
    <legend>Agent {agent.toUpperCase()}</legend>
    <label>Provider<select aria-label={`Agent ${agent.toUpperCase()} provider`} value={chat.models[agent]?.provider??''} onChange={event=>{

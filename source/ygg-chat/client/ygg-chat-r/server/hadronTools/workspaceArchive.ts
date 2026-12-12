@@ -4,6 +4,7 @@ import type {WorkspaceChat,WorkspaceMessage} from '../../src/features/collaborat
 import {isHadronProvider} from '../../../../shared/hadronProviders.js'
 import {RETENTION_MS,type RecycleEntry} from './recycleBin.js'
 import {cleanContinuation} from '../../../../shared/workspaceContinuation.js'
+import {parseContinuousDebateLevel} from '../../../../shared/continuousChat.js'
 
 interface Database {exec(sql:string):unknown;prepare(sql:string):any}
 interface Stored {owner:string;project:string;revision:number;body:string}
@@ -59,6 +60,7 @@ export class WorkspaceArchive {
    attachments:attachments.map(file=>({id:file.id,name:file.name,text:file.text,...(file.image?{image:parseHadronImages([file.image])[0]}:{}),...(file.searchable?{searchable:true as const}:{})})),nativeJob:value.nativeJob&&['independent','shared','continuous','project'].includes(value.nativeJob.kind)&&typeof value.nativeJob.id==='string'&&value.nativeJob.id.length<=160?{kind:value.nativeJob.kind,id:value.nativeJob.id}:undefined,
    jobId:typeof value.jobId==='string'&&value.jobId.length<=160?value.jobId:null,jobState:value.jobState==='idle'?'idle':'unknown'}
   const continuation=cleanContinuation(value.continuation)
+  if(value.debateLevel!==undefined)chat.debateLevel=parseContinuousDebateLevel(value.debateLevel)
   if(continuation&&seen.get(continuation.anchorId)?.role==='assistant')chat.continuation=continuation
   if(Buffer.byteLength(JSON.stringify(chat))>32*1024*1024)throw Error('Conversation exceeds the local archive size limit')
   return chat

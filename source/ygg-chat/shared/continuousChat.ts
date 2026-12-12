@@ -1,12 +1,26 @@
 export type ContinuousProviders={a:'openaichatgpt'|'claudecode';b:'openaichatgpt'|'claudecode'}
 /** Admission/storage bound, separate from the smaller per-provider working prompt. */
 export const CONTINUOUS_INPUT_MAX_BYTES=256_000
+export const CONTINUOUS_DEBATE_LEVELS=[
+ {value:1,label:'Constructive'},
+ {value:2,label:'Questioning'},
+ {value:3,label:'Rigorous'},
+ {value:4,label:'Challenging'},
+ {value:5,label:'Adversarial'},
+] as const
+export type ContinuousDebateLevel=typeof CONTINUOUS_DEBATE_LEVELS[number]['value']
+export function parseContinuousDebateLevel(value:unknown):ContinuousDebateLevel{
+ if(value===undefined)return 1
+ const level=CONTINUOUS_DEBATE_LEVELS.find(option=>option.value===value)
+ if(!level)throw Error('Choose a debate intensity from 1 to 5')
+ return level.value
+}
 export interface ContinuousChatInput {images?:import('./hadronImages.js').HadronImage[];
  /** Sent on start only; stored beside the session and never returned in its view. */
- documents?:import('./hadronDocuments.js').HadronDocument[];projectGrantId?:string;id:string;workspaceId:string;anchorMessageId:string;goal:string;models:{a:string;b:string};providers?:ContinuousProviders;maxTurns:number;maxSeconds:number;continuationOf?:string;continuationInstruction?:string}
+ documents?:import('./hadronDocuments.js').HadronDocument[];projectGrantId?:string;id:string;workspaceId:string;anchorMessageId:string;goal:string;models:{a:string;b:string};providers?:ContinuousProviders;maxTurns:number;maxSeconds:number;debateLevel?:ContinuousDebateLevel;continuationOf?:string;continuationInstruction?:string}
 export interface ContinuousContinuationInput {images?:import('./hadronImages.js').HadronImage[];
  /** Omitted: the saved conversation's documents are kept. */
- documents?:import('./hadronDocuments.js').HadronDocument[];projectGrantId?:string;id:string;models:{a:string;b:string};providers?:ContinuousProviders;maxTurns:number;maxSeconds:number;instruction?:string}
+ documents?:import('./hadronDocuments.js').HadronDocument[];projectGrantId?:string;id:string;models:{a:string;b:string};providers?:ContinuousProviders;maxTurns:number;maxSeconds:number;debateLevel?:ContinuousDebateLevel;instruction?:string}
 export interface ContinuousMemory {throughTurn:number;text:string}
 export interface ContinuousChatHistory {memory?:ContinuousMemory;sourceId:string;turns:Array<{role:'a'|'b';text:string;provider?:'openaichatgpt'|'claudecode';model?:string}>;messages:Array<{afterTurn:number;text:string}>}
 /** Host-built record of how a stopped conversation ended. Derived from saved rows without any model request;

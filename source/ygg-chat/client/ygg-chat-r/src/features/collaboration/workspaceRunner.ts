@@ -14,7 +14,7 @@ export function largeDocumentNames(context:string):string[]{
 }
 export interface WorkspaceRunRequest {
  id:string;chatId:string;projectId:string;nativeWorkspaceId?:string;workType:WorkspaceChat['workType'];permission:WorkspaceChat['permission'];agent:WorkspaceChat['agent'];
- models:WorkspaceChat['models'];maxTurns:number;folder:WorkspaceChat['folder'];
+ models:WorkspaceChat['models'];maxTurns:number;debateLevel?:WorkspaceChat['debateLevel'];folder:WorkspaceChat['folder'];
  question:WorkspaceMessage;answerId:string;path:WorkspaceMessage[];
  images?:HadronImage[];
  /** Large attached documents for the agents' document tools. */
@@ -90,7 +90,7 @@ export class WorkspaceRunner {
   if(attached.length)question.images=attached
   // A Hadron animation-check picture belongs to its own check only; earlier ones would mislead later requests and use up the picture limit.
   const images=hostedText?[]:parseHadronImages([...new Map([...path.flatMap(message=>message.role==='user'&&message.text.startsWith(ANIMATION_CHECK_PREFIX)?[]:message.images??[]),...attached].map(image=>[image.id,image])).values()])
-  const request:WorkspaceRunRequest=structuredClone({id,chatId:chat.id,projectId:state.projectId,nativeWorkspaceId:chat.nativeWorkspaceId,workType:chat.workType,permission:chat.folder?chat.permission:'chat',agent:chat.agent,models:chat.models,maxTurns:resume?.maxTurns??chat.maxTurns,folder:hostedText?undefined:chat.folder,question,answerId,path,...(resume?{continuation:{compact:resume.compact}}:{}),...(images.length?{images}:{}),...(documents.length?{documents}:{})})
+  const request:WorkspaceRunRequest=structuredClone({id,chatId:chat.id,projectId:state.projectId,nativeWorkspaceId:chat.nativeWorkspaceId,workType:chat.workType,permission:chat.folder?chat.permission:'chat',agent:chat.agent,models:chat.models,maxTurns:resume?.maxTurns??chat.maxTurns,debateLevel:chat.debateLevel,folder:hostedText?undefined:chat.folder,question,answerId,path,...(resume?{continuation:{compact:resume.compact}}:{}),...(images.length?{images}:{}),...(documents.length?{documents}:{})})
   // Build and validate locally before clearing the user's draft or showing an admitted task.
   let record:{request:WorkspaceRunRequest;handle:WorkspaceRunHandle;ended:boolean}|undefined
   const buffered:WorkspaceRunEvent[]=[]

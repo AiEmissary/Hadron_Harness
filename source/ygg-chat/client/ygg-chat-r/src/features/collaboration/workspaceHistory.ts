@@ -51,7 +51,7 @@ function treeChats(projectId:string,nodes:AgentConversationNode[],kind:'independ
 
 export function continuousHistoryChat(projectId:string,view:ContinuousChatView):WorkspaceChat {
  const chat=blankWorkspaceChat(projectId,`continuous:${view.id}`)
- chat.workType='continuous';chat.maxTurns=view.input.maxTurns;chat.title=view.input.goal.slice(0,85)
+ chat.workType='continuous';chat.maxTurns=view.input.maxTurns;chat.debateLevel=view.input.debateLevel;chat.title=view.input.goal.slice(0,85)
  for(const agent of ['a','b'] as const)chat.models[agent]={provider:view.input.providers?.[agent]??'openaichatgpt',modelName:view.input.models[agent]}
  const append=(id:string,role:WorkspaceMessage['role'],text:string,state:WorkspaceMessage['state'],agent?:'a'|'b')=>{
   chat.messages.push({id,parentId:chat.messages.at(-1)?.id??null,role,text,state,agent,

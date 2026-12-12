@@ -19,6 +19,9 @@ export interface HadronToolSession {
   maxRequests?:number
   /** Absolute coordinator deadline, supplied only by trusted host admission. */
   deadlineAt?:number
+  /** The independent job can still generate a final report after this tool cutoff. */
+  toolCutoffAt?:number
+  saveProgress?(text:string):void
   /** Trusted optional same-provider helper; shares the existing helper quota and cancellation. */
   condense?(text:string,signal:AbortSignal):Promise<string>
   outcome?:HadronRunOutcome
@@ -81,8 +84,16 @@ export async function runHadronToolConversation(input: {
 }): Promise<string> {
   let transcript:ToolTranscriptEntry[] = [{ role: 'user', content: input.task }]
   const outcome:NonNullable<HadronToolSession['outcome']>=input.session.outcome={}
+  const pastToolCutoff=()=>input.session.toolCutoffAt!==undefined&&Date.now()>=input.session.toolCutoffAt
+  const receipts:string[]=[]
+  let latestFindings=''
+  const progressText=()=>[
+    latestFindings&&'Latest agent findings\n'+latestFindings,
+    receipts.length&&'Recent tool results\n'+receipts.join('\n'),
+  ].filter(Boolean).join('\n\n')
+  const saveProgress=()=>input.session.saveProgress?.(progressText())
   let budget=toolContextBudget(input.contextLength),contextRetries=0,condensations=0,providerRetries=0
-  const condense=async(aggressive=false)=>{transcript=await compactToolTranscript({transcript,signal:input.signal,aggressive,condense:condensations++<2?input.session.condense:undefined})}
+  const condense=async(aggressive=false)=>{transcript=await compactToolTranscript({transcript,signal:input.signal,aggressive,condense:!pastToolCutoff()&&condensations++<2?input.session.condense:undefined})}
   let correctedNoCheck = false, correctedToolMarkup = false, correctedCompletion = false
   // Consecutive replies Hadron could not use. One correction is sent; a second in a row ends the run with saved work, never a silent discard.
   let formatErrors = 0
@@ -112,6 +123,7 @@ export async function runHadronToolConversation(input: {
     }
     if (input.session.requireCompletionStatus && finished!==true) {
       if(finished===false){
+        if(input.session.saveProgress){latestFindings=answer.slice(0,1600);saveProgress()}
         if(blocker){outcome.incompleteReason='agent_incomplete';outcome.kind='needs_user';outcome.detail=blocker;return answer+'\n\nAgent-reported blocker: '+blocker}
         stalledReports=progress.size===partialProgress?stalledReports+1:0
         partialProgress=progress.size
@@ -141,6 +153,7 @@ export async function runHadronToolConversation(input: {
     outcome.incompleteReason=reason
     const timedOut='Not finished — the task time limit was reached before a final answer. Saved work is available.'
     if(input.session.acceptStructuredAnswer)throw Error(reason==='time_limit'?timedOut:'Research budget reached before a usable structured proposal. No changes were prepared.')
+    if(reason==='time_limit'&&input.session.toolCutoffAt!==undefined) return progressText()||timedOut
     const evidence=transcript.filter(item=>item.role==='tool_evidence'||item.role==='host_memory')
     if(!evidence.length||input.session.requireEvidenceAttempt&&!input.session.evidenceAttempted?.())throw Error(reason==='time_limit'?timedOut:'Research budget reached without the required evidence check')
     if(reason==='time_limit')return 'Not finished — Hadron stopped before a final answer was produced.\nThe task time limit was approaching. The agent requested another operation instead of returning its final answer; that operation was not run. Earlier operations may already have changed files. Saved evidence follows; it does not establish completion.\n\n'+evidence.slice(-8).map((item,index)=>'Operation '+(index+1)+':\n```json\n'+JSON.stringify(item.content).slice(0,1200)+'\n```').join('\n\n')
@@ -152,7 +165,7 @@ export async function runHadronToolConversation(input: {
     input.signal.throwIfAborted()
     const timeRemainingMs=input.session.deadlineAt===undefined?undefined:Math.max(0,input.session.deadlineAt-Date.now())
     if(timeRemainingMs===0)return partial('time_limit')
-    const finalForTime=timeRemainingMs!==undefined&&timeRemainingMs<=60_000
+    const finalForTime=input.session.toolCutoffAt===undefined?timeRemainingMs!==undefined&&timeRemainingMs<=60_000:pastToolCutoff()
     let finalAnswerRequired=turn===maximum-1||finalForTime||forceFinal
     const stopReason=finalForTime?'time_limit' as const:forceFinal?'agent_stalled' as const:'request_limit' as const
     const makePacket=()=>JSON.stringify({ kind: 'hadron_tool_conversation', transcript, remainingRequests: maximum - turn,finalAnswerRequired,...(timeRemainingMs!==undefined?{timeRemainingMs}:{}),
@@ -213,6 +226,10 @@ export async function runHadronToolConversation(input: {
     if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).sort().join(',') !== 'arguments,tool' || typeof value.tool !== 'string') { const saved = unusableReply(text, finalAnswerRequired); if (saved !== undefined) return saved; continue }
     formatErrors = 0
     if(finalAnswerRequired)return partial(stopReason)
+    if(pastToolCutoff()){
+      transcript.push({role:'user',content:'HOST DEADLINE: The tool window closed while this reply was being generated. Your last tool request did not run. Report the findings and the next unfinished step using the results already received.'})
+      continue
+    }
     const requestKey=hadronToolRequestKey(value.tool,value.arguments),readOnly=HADRON_READ_ONLY_TOOLS.has(value.tool)
     const earlier=readOnly?readResults.get(requestKey):undefined
     transcript.push({ role: 'assistant', content: compactHostRequest(value) })
@@ -228,10 +245,16 @@ export async function runHadronToolConversation(input: {
     try { result = await input.session.invoke(value.tool, value.arguments, input.signal) }
     catch { input.signal.throwIfAborted(); result = { error: 'Tool request failed or was denied. Check its name, inputs and granted mode; do not claim success.' } }
     const serialized=JSON.stringify(result)??'null'
+    if(input.session.saveProgress){
+      const excerpt=JSON.stringify(boundedToolReceipt({name:value.tool,result}))
+      receipts.push('- '+excerpt.slice(0,750)+(excerpt.length>750?'…':''))
+      if(receipts.length>4)receipts.shift()
+      saveProgress()
+    }
     if(result!==undefined&&!(result&&typeof result==='object'&&((result as any).success===false||(result as any).error)))progress.add(createHash('sha256').update(JSON.stringify([value.tool,value.arguments,result])).digest('hex'))
     if(serialized.length>20000){
       let summary:string|undefined
-      if(input.session.condense&&condensations++<2){
+      if(input.session.condense&&!pastToolCutoff()&&condensations++<2){
         try{
           const evidence=JSON.stringify({name:value.tool,truncated:true,characters:serialized.length,beginning:serialized.slice(0,13000),end:serialized.slice(-8500)})
           const text=await input.session.condense(evidence.slice(0,24000),input.signal)
