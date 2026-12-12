@@ -3,7 +3,7 @@ import { buildHadronWorkerPrompt, HADRON_WORKER_PROMPT_VERSION } from '../collab
 
 describe('Hadron stage-specific worker instructions', () => {
   it('reserves comparison for review instead of declaring an initial proposal a failed consensus', () => {
-    expect(HADRON_WORKER_PROMPT_VERSION).toBe(9)
+    expect(HADRON_WORKER_PROMPT_VERSION).toBe(10)
     const proposal = buildHadronWorkerPrompt('proposal')
     expect(proposal).toContain('Do not add a Remaining disagreements section')
     expect(proposal).toContain('The coordinator will perform the comparison after both proposals finish')
@@ -20,6 +20,16 @@ describe('Hadron stage-specific worker instructions', () => {
     expect(verifier).toContain('These host operations work through JSON messages')
     expect(verifier).not.toContain('Report tests actually run as none')
   })
+})
+
+it('tells the reply and synthesis stages to return editable local scene data',()=>{
+ for(const role of ['proposal','independent_job','implementation','synthesis'] as const){
+  const prompt=buildHadronWorkerPrompt(role)
+  expect(prompt).toContain('use Hadron’s built-in renderer')
+  expect(prompt).toContain('fenced ```hadron-animation block')
+  expect(prompt).toContain('requires no file permission, browser, shell or video-generation tool')
+ }
+ expect(buildHadronWorkerPrompt('review')).toContain('assess the proposed scene')
 })
 
 it('uses natural user-facing summaries and grounded next steps while preserving honesty and role boundaries',()=>{

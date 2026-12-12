@@ -46,8 +46,25 @@ it('retains the admitted Agent grant and work budget alongside provider web sear
  expect(await session.invoke('web_search',{query:'public docs'},signal())).toMatchObject({success:true})
  expect(await session.invoke('edit_file',{path:'source.txt',operation:'replace'},signal())).toMatchObject({success:true})
  expect(execute.mock.calls[0][1]).toMatchObject({rootPath:root})
+ expect(await session.invoke('animation_schema',{skill:'cinematic-camera'},signal())).toMatchObject({success:true,skill:'cinematic-camera',scene:{version:1,dimension:'3d'}})
+ expect(execute).toHaveBeenCalledOnce()
  agents.revoke('owner',grant.id)
  await expect(session.invoke('edit_file',{},signal())).rejects.toThrow('permission')
+})
+it('provides native scene authoring tools without a folder, attachment or provider call',async()=>{
+ const session=web()
+ expect(session.instructions).toContain('animation_schema {}')
+ expect(session.instructions).toContain('animation_validate {scene:')
+ const guide=await session.invoke('animation_schema',{},signal()) as any
+ expect(guide).toMatchObject({success:true,format:'hadron-animation',skills:expect.arrayContaining([expect.objectContaining({id:'cinematic-camera'})])})
+ expect(guide.guide).toContain('Scene schema')
+ const recipe=await session.invoke('animation_schema',{skill:'cinematic-camera'},signal()) as any
+ expect(await session.invoke('animation_validate',{scene:recipe.scene},signal())).toMatchObject({success:true,title:recipe.scene.title,seconds:recipe.scene.seconds})
+ expect(await session.invoke('animation_validate',{scene:{...recipe.scene,script:'unsupported'}},signal())).toMatchObject({success:false,error:'Scene contains unsupported fields'})
+ await expect(session.invoke('animation_export',{path:'outside.mp4'},signal())).rejects.toThrow('not enabled')
+ expect(session.evidenceAttempted!()).toBe(false)
+ const activity=readHadronToolActivity(path.join(root,'tools'),'owner','job')
+ expect(activity.filter(item=>item.tool==='animation_validate').map(item=>item.state)).toEqual(['started','completed','started','failed'])
 })
 it('retains public-page reading without provider search or a Brave key',async()=>{
  expect(await web().invoke('web_read',{url:'https://example.com/'},signal())).toMatchObject({title:'Source',untrustedContent:true})

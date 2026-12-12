@@ -1,5 +1,7 @@
 import {admitHadronToolSession} from '../../../hadronTools/types.js'
 import { expect, it, vi } from 'vitest'
+import {EventEmitter} from 'node:events'
+import {PassThrough} from 'node:stream'
 import path from 'node:path'
 import os from 'node:os'
 import {fixtureImage} from '../../../../../../shared/__fixtures__/hadronImage.js'
@@ -30,6 +32,28 @@ it.each([10,60])('honors a %s-minute coordinator deadline for Claude tool work',
  }finally{await runtime.shutdown();timeout.mockRestore();clock.mockRestore()}
 })
 it('gives the tool loop a default grace past its deadline before stopping Claude',()=>expect(CLAUDE_TOOL_DEADLINE_GRACE_MS).toBe(15000))
+it('lets a Claude worker for a six-minute shared job finish after the old two-minute cutoff',async()=>{
+ const runtime=new ClaudeCodeRuntime({runtimeDirectory:os.tmpdir(),profileDirectory:path.join(os.tmpdir(),'hadron-claude-slow-shared-fixture'),platform:'win32',nativeHostDirectory:os.tmpdir()})
+ runtime.allowedModels.add('opus')
+ vi.spyOn(runtime,'status').mockResolvedValue({installed:true,version:'2.1.318',connected:true,reason:'ready'})
+ vi.spyOn(runtime,'binary').mockReturnValue('fixture-worker')
+ const child=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough(),
+  kill:vi.fn(()=>{queueMicrotask(()=>child.emit('close',1));return true})})
+ const launch=vi.spyOn(runtime as any,'runChild').mockImplementation((_bin,_args,_env,_signal,consume:any)=>consume(child))
+ const session=admitHadronToolSession({instructions:'Return the proposal',deadlineAt:Date.now()+360000,invoke:vi.fn()})
+ const emit=vi.fn()
+ vi.useFakeTimers({toFake:['setTimeout','clearTimeout','setInterval','clearInterval']})
+ try{
+  const pending=runtime.generate({modelName:'opus',requestPolicy:'single_attempt',history:[],userContent:'Review the shared task.',hadronToolSession:session},emit)
+  await vi.advanceTimersByTimeAsync(125000)
+  expect(launch).toHaveBeenCalledOnce()
+  expect(child.kill).not.toHaveBeenCalled()
+  expect(emit).toHaveBeenCalledWith({type:'chunk',part:'reasoning',delta:''})
+  child.stdout.write(structuredFrames({answer:'Proposal saved.'}))
+  child.emit('close',0)
+  await expect(pending).resolves.toEqual({content:'Proposal saved.'})
+ }finally{vi.useRealTimers();await runtime.shutdown()}
+})
 it('reports an actual host tool deadline without hiding it as an unclassified timeout',async()=>{
  const runtime=new ClaudeCodeRuntime({runtimeDirectory:os.tmpdir(),profileDirectory:path.join(os.tmpdir(),'hadron-deadline-expiry-fixture'),platform:'win32',nativeHostDirectory:os.tmpdir(),toolDeadlineGraceMs:40});runtime.allowedModels.add('haiku')
  const session=admitHadronToolSession({instructions:'Read',deadlineAt:Date.now()+40,invoke:vi.fn()})
@@ -42,6 +66,7 @@ it('identifies provider rejections even when the terminal subtype says success a
  const raw=JSON.stringify({type:'result',subtype:'success',is_error:true,result:'API Error: 400 invalid_request_error PRIVATE ACCOUNT DETAIL'})
  expect(claudeFailureDetails(raw)).toEqual({resultError:true,apiStatus:400,providerErrorType:'invalid_request_error'})
  expect(claudeFailureCategory(raw,'Claude job stopped')).toBe('request_rejected')
+ expect(claudeFailureCategory('','Claude process timed out')).toBe('host_timeout')
  expect(JSON.stringify(claudeFailureDetails(raw))).not.toContain('PRIVATE')
  for(const [status,category] of [[401,'authentication'],[429,'usage_limit'],[503,'provider_unavailable']] as const){
   expect(claudeFailureCategory(JSON.stringify({type:'result',subtype:'success',is_error:true,result:`API Error: ${status} PRIVATE`}), 'Claude job stopped')).toBe(category)
@@ -305,6 +330,7 @@ it('requires admitted models and a tool-free request, fixes native isolation fla
  const input={modelName:'sonnet',requestPolicy:'single_attempt' as const,history:[],userContent:'Respond.',systemPrompt:'Trusted contract',tools:[]}
  expect(await runtime.generate(input)).toEqual({content:'Ready.'})
  expect((capture.mock.calls[0][1] as any).input).toBe('Respond.')
+ expect(capture.mock.calls[0][1]).toMatchObject({timeoutMs:300000})
  const args=capture.mock.calls[0][0] as string[]
  for(const flag of ['--print','--safe-mode','--restricted','--strict-mcp-config','--no-chrome','--no-session-persistence'])expect(args).toContain(flag)
  expect(args).not.toContain('--bare')

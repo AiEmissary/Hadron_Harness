@@ -11,7 +11,11 @@ const dataRoot=path.join('D:/Hadron-Video/temp',path.basename(profile));
 await fs.mkdir(dataRoot,{recursive:true});
 const voiceMode=process.argv.includes('--voice');
 if(voiceMode){await fs.copyFile(path.join(root,'electron/fixtures/voiceScenario.cjs'),path.join(profile,'voice-scenario.cjs'));const samples=Float32Array.from({length:48000*16},(_,i)=>Math.sin(i/48000*Math.PI*2*440)*(.2+.15*Math.sin(i/48000*Math.PI*6)));await fs.writeFile(path.join(profile,'fake-microphone.wav'),encodeVoice([samples],48000));}
-await build({entryPoints:[path.join(root,'electron/fixtures/animationWorkspace.tsx')],outfile:path.join(profile,'renderer.js'),bundle:true,platform:'browser',format:'iife',jsx:'automatic'});
+await build({entryPoints:[path.join(root,'electron/fixtures/animationWorkspace.tsx')],outfile:path.join(profile,'renderer.js'),bundle:true,platform:'browser',format:'iife',jsx:'automatic',
+ plugins:[{name:'unused-pdf-worker',setup(builder){
+  builder.onResolve({filter:/pdf\.worker\.min\.mjs\?url$/},()=>({path:'pdf-worker',namespace:'fixture'}));
+  builder.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:'export default "unused-pdf-worker"'}));
+ }}]});
 await build({stdin:{contents:`export {HadronAnimationHost} from './electron/hadronAnimationHost.ts';export {WindowsOwnedWorkerHost} from './server/auth/windowsOwnedWorker.ts';`,resolveDir:root,loader:'ts'},outfile:path.join(profile,'host.cjs'),bundle:true,platform:'node',format:'cjs'});
 await fs.writeFile(path.join(profile,'index.html'),'<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="renderer.css"><style>html,body,#root{height:100%;margin:0;font:14px Arial;color:#294253}#root{padding:12px;box-sizing:border-box;background:#e7eef2}</style><div id="root"></div><script src="renderer.js"></script>');
 await fs.writeFile(path.join(profile,'preload.cjs'),`const{contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('electronAPI',{animation:{...Object.fromEntries(['prepare','render','status','cancel','save'].map(method=>[method,input=>ipcRenderer.invoke('animation:'+method,input)])),voice:(input,bytes)=>ipcRenderer.invoke('animation:voice',input,bytes),keepVoice:input=>ipcRenderer.invoke('animation:keep-voice',input),check:input=>ipcRenderer.invoke('animation:check',input)},fixtureCheckpoint:chat=>ipcRenderer.invoke('fixture:checkpoint',chat)});`);

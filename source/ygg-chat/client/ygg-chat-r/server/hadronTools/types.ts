@@ -65,7 +65,7 @@ export function compactHostRequest(value:unknown):unknown{
 
 /** Tools that never change files. An identical repeat can safely reuse the earlier result while no other tool has run since. */
 // Includes Agent-mode coding reads (read_file, read_files, glob, ripgrep); bash/powershell may change files and always clear earlier results.
-export const HADRON_READ_ONLY_TOOLS:ReadonlySet<string>=new Set(['project_read','project_search','project_list','web_search','web_read','tool_list','helper_search','helper_read','read_file','read_files','glob','ripgrep','document_search','document_read'])
+export const HADRON_READ_ONLY_TOOLS:ReadonlySet<string>=new Set(['project_read','project_search','project_list','web_search','web_read','tool_list','helper_search','helper_read','read_file','read_files','glob','ripgrep','document_search','document_read','animation_schema','animation_validate'])
 /** Identical repeats (after the earlier result is handed back) before the agent must give its answer. */
 export const HADRON_REPEATED_REQUEST_LIMIT=4
 function canonicalJson(value:unknown):string{

@@ -29,6 +29,20 @@ function make(authorizeRead?:()=>void){return new ContinuousChatService(db,{auth
 beforeEach(()=>{root=fs.mkdtempSync(path.join(os.tmpdir(),'hadron-continuous-'));db=new DatabaseSync(path.join(root,'chat.db'));calls=[];consensusResponse=undefined;hold=false;holdMemory=false;joinFails=false;rejections=0;holdRetry=false;holdJoin=false;claudeAdmitted=false;releaseJoin=()=>{};failureMessage='Hadron ChatGPT temporarily unavailable [upstream_http_503]';delays=[];release=()=>{};service=make()})
 afterEach(async()=>{await service.shutdown();if(path.dirname(root)!==fs.realpathSync(os.tmpdir())||!path.basename(root).startsWith('hadron-continuous-'))throw Error('Invalid cleanup root');fs.rmSync(root,{recursive:true,force:true})})
 async function wait(condition:()=>boolean){for(let step=0;step<500;step++){if(condition())return;await new Promise(resolve=>setImmediate(resolve))}throw Error('Conversation did not settle')}
+it('keeps an active Claude discussion turn past two minutes, then saves the reply before the next turn',async()=>{
+ claudeAdmitted=true;hold=true
+ vi.useFakeTimers({toFake:['setTimeout','clearTimeout']})
+ try{
+  service.start('owner',{...input(),models:{a:'haiku',b:'model-b'},providers:{a:'claudecode',b:'openaichatgpt'},maxTurns:2,maxSeconds:600})
+  await wait(()=>calls.length===1)
+  await vi.advanceTimersByTimeAsync(125000)
+  expect(service.status('owner','conversation')).toMatchObject({state:'running',workersEnded:false})
+  hold=false;release()
+  await wait(()=>service.status('owner','conversation').workersEnded)
+  expect(calls.map(call=>call.role)).toEqual(['a','b'])
+  expect(service.status('owner','conversation').turns.map(turn=>turn.state)).toEqual(['completed','completed'])
+ }finally{vi.useRealTimers()}
+})
 it('uses the chosen intensity for both agents and inherits it on a saved continuation',async()=>{
  expect(()=>service.start('owner',{...input(),debateLevel:0 as never})).toThrow('1 to 5')
  service.start('owner',{...input(),maxTurns:2,debateLevel:5})

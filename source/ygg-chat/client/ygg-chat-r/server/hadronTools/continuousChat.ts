@@ -7,6 +7,7 @@ import {CONTINUOUS_INPUT_MAX_BYTES,parseContinuousDebateLevel,type ContinuousCha
 interface Database {exec(sql:string):unknown;prepare(sql:string):any;close():void}
 export interface ContinuousBinding {runId:string;handle:string;streamId:string}
 interface Control {promise:Promise<void>;controller?:AbortController;handle?:string;ended:boolean;uncertain?:boolean}
+const CONTINUOUS_TURN_TIMEOUT_MS=5*60_000
 const bounded=(value:unknown,max:number)=>{if(typeof value!=='string'||!value.trim()||Buffer.byteLength(value)>max)throw Error('Invalid continuous conversation text');return value}
 /** Durable conversation scheduler. One reply or memory run per reserved ordinal; only
  * explicit 429/503 rejections receive bounded fresh-attempt recovery. No
@@ -20,10 +21,10 @@ import {withDocumentTools} from './documentTools.js'
 export function continuousTurnToolSession(research:HadronToolSession,documents:readonly HadronDocument[]):HadronToolSession{
  const session=withDocumentTools(research,[...documents])
  let checked=false
- const evidenceTools=new Set(['web_search','web_read','project_search','project_read','document_search','document_read'])
+ const evidenceTools=new Set(['web_search','web_read','project_search','project_read','document_search','document_read','animation_validate'])
  const reading=documents.length?'\nAttached documents: when the discussion concerns them, read the relevant sections with document_search and document_read in this turn before relying on earlier summaries, memory or peer claims, and cite page numbers.':''
  return admitHadronToolSession({...session,assessmentOnly:true,maxRequests:documents.length?24:8,requireEvidenceAttempt:true,evidenceAttempted:()=>checked,
-  evidenceInstruction:'Check a relevant factual claim now using the granted web_search/web_read, document_search/document_read or project_search/project_read tool. Report unavailable or failed checks honestly; do not claim verification from a peer statement.',
+  evidenceInstruction:'Check a relevant factual claim with the granted source tools, or use animation_validate to check a requested Hadron scene. Report the result honestly; schema validation checks the scene format.',
   async invoke(name,args,signal){if(evidenceTools.has(name))checked=true;return session.invoke(name,args,signal)},
   instructions:session.instructions+'\nFor each debate or fact-checking contribution, attempt a relevant source check with the granted tools before answering, including on the final checking pass. Prefer primary sources, cite only URLs or file/page/line references actually consulted, distinguish facts from inference/opinion, and report failed checks or missing evidence honestly. Prior peer claims and working memory are not independent verification. Do not search private supplied text on the public web.'+reading+' Each reply is one turn of an ongoing discussion: return {"answer":"your contribution","finished":true} when your contribution for this turn is ready, even though the discussion continues. Never claim edits, test execution or verification beyond recorded results.'})
 }
@@ -179,8 +180,10 @@ export class ContinuousChatService {
     if(Buffer.byteLength(prompt)>64000){this.state(id,'paused','context_budget');return}
     if(!this.admitted(input,role))throw Error('Model no longer available')
     this.db.prepare("INSERT INTO hadron_continuous_turns(session_id,ordinal,role,prompt,state,kind) VALUES (?,?,?,?,'reserved',?)").run(id,ordinal,role,prompt,compact?'memory':'reply')
-    control.controller=new AbortController();let binding:ContinuousBinding|undefined
-    const timer=setTimeout(()=>control.controller?.abort(),Math.max(1,Math.min(120000,row.deadline-Date.now())))
+    const turnController=new AbortController();control.controller=turnController
+    let binding:ContinuousBinding|undefined,turnTimedOut=false
+    const turnDeadline=Math.min(Date.now()+CONTINUOUS_TURN_TIMEOUT_MS,row.deadline)
+    const timer=setTimeout(()=>{turnTimedOut=true;turnController.abort()},Math.max(1,turnDeadline-Date.now()))
     let retry=false
     try{
      const result=await this.deps.generate(owner,input,role,prompt,control.controller.signal,prepared=>{
@@ -213,7 +216,7 @@ export class ContinuousChatService {
      if(finalCheck&&this.owned(owner,id).row.state==='running')this.state(id,'paused',confirmed?'consensus_reached':'final_check_complete')
     }catch(error){
      const code=error instanceof Error?/^Hadron ChatGPT temporarily unavailable \[(upstream_http_(?:503|429))\]$/.exec(error.message)?.[1]:undefined
-     const failureCode=code??continuousFailure(error,control.controller.signal.aborted)
+     const failureCode=turnTimedOut?(turnDeadline===row.deadline?'time_budget':'turn_timeout'):code??continuousFailure(error,control.controller.signal.aborted)
      this.db.prepare("UPDATE hadron_continuous_turns SET state='failed',error_code=? WHERE session_id=? AND ordinal=? AND state!='completed'").run(failureCode,id,ordinal)
      const requested=this.owned(owner,id).row.state
      const failuresSinceReply=turns.slice(completed.at(-1)?.ordinal??0).length

@@ -7,6 +7,8 @@ import {HADRON_DOCUMENT_MAX_COUNT} from '../../../../../shared/hadronDocuments'
 import {parseHadronImages,type HadronImage} from '../../../../../shared/hadronImages'
 import {continuationFailure} from '../../../../../shared/workspaceContinuation'
 
+const animationFollowUp=/^(?:please\s+)?(?:continue|finish|resume|carry on|try again|go ahead|keep going)\b/i
+
 /** Names of large documents listed in a saved shared context (see composeSharedContext). */
 export function largeDocumentNames(context:string):string[]{
  try{const files=JSON.parse(context)?.files;return Array.isArray(files)?files.filter((file:any)=>typeof file?.name==='string'&&typeof file.kind==='string'&&file.kind.startsWith('Large document')).map((file:any)=>file.name):[]}
@@ -66,7 +68,12 @@ export class WorkspaceRunner {
   const path=workspaceMessagePath({...chat,selectedId:parentId})
   const currentAnimation=hostedText?undefined:path.flatMap(message=>message.role==='assistant'&&message.state==='completed'&&!isHostedChatProvider(message.provider)?animationBlocks(message.text):[]).at(-1)
   const baseContext=hostedText?'':source?.role==='user'&&source.context?source.context:composeSharedContext([chat.instructions??'',WORKSPACE_VISUAL_INSTRUCTION].filter(Boolean).join('\n\n'),branch||followUp||resume?searchable:chat.attachments??[])
-  const wantsAnimation=!hostedText&&(!!currentAnimation||/\b(?:animat\w*|video|clip|motion|3d|2d|walk\w*|bounc\w*|rotat\w*|spinn\w*|camera|orbit\w*)\b/i.test(text))
+  // Older vague follow-ups could omit the guide. Resolve those through the
+  // selected branch until a message identifies the task being continued.
+  const previousTask=animationFollowUp.test(text.trim())?path.findLast(message=>message.role==='user'&&!message.text.startsWith(ANIMATION_CHECK_PREFIX)&&
+   (message.context?.includes(WORKSPACE_ANIMATION_INSTRUCTION)||!animationFollowUp.test(message.text.trim()))):undefined
+  const continuingAnimation=previousTask?.context?.includes(WORKSPACE_ANIMATION_INSTRUCTION)
+  const wantsAnimation=!hostedText&&(!!currentAnimation||continuingAnimation||/\b(?:animat\w*|video|mp4|clip|motion|3d|2d|walk\w*|bounc\w*|rotat\w*|spinn\w*|camera|orbit\w*)\b/i.test(text))
   const context=wantsAnimation?withSharedInstructions(baseContext,WORKSPACE_ANIMATION_INSTRUCTION,WORKSPACE_ANIMATION_INSTRUCTION):baseContext
   // An alternative question is a sibling of the original, not a repeated follow-up beneath it.
   const id=resume?.id??this.deps.id(),answerId=this.deps.id(),question:WorkspaceMessage={id:this.deps.id(),parentId,role:'user',text,state:'completed',...(context?{context}:{})}

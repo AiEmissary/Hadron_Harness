@@ -7,7 +7,7 @@ import variant from '@jitl/quickjs-singlefile-cjs-release-sync'
 
 const NAME = /^[a-z][a-z0-9_]{2,47}$/
 const HASH = /^[a-f0-9]{64}$/
-const RESERVED = new Set(['web_read', 'web_search', 'web_navigate', 'web_back', 'web_forward', 'tool_list', 'tool_create', 'tool_test', 'tool_enable', 'tool_publish', 'project_list', 'project_search', 'project_read', 'project_write', 'project_command','helper_analyse','helper_read','helper_search'])
+const RESERVED = new Set(['web_read', 'web_search', 'web_navigate', 'web_back', 'web_forward', 'tool_list', 'tool_create', 'tool_test', 'tool_enable', 'tool_publish', 'project_list', 'project_search', 'project_read', 'project_write', 'project_command','helper_analyse','helper_read','helper_search','animation_schema','animation_validate'])
 const validators = new Map<string, ValidateFunction>()
 function validator(schema: Record<string, any>): ValidateFunction {
   const key = JSON.stringify(schema)

@@ -34,8 +34,11 @@ export function continuousWorkspaceTransport(deps:{
    const replyTurns=view.turns.filter(turn=>turn.kind!=='memory')
    const replies:WorkspaceRunEvent['replies']=replyTurns.map(turn=>({id:`continuous:${view.id}:turn:${turn.ordinal}`,text:turn.text??'',activity:[...activity,...workspaceActivity([],[{id:turn.role,status:turn.state}])],state:workspaceReplyState(turn.state),agent:turn.role,
     ...request.models[turn.role],origin:{kind:'continuous',id:view.id,nodeId:`turn:${turn.ordinal}`,fullContext:ended&&turn.ordinal===replyTurns.at(-1)?.ordinal}}))
+   const reason=view.reason??view.turns.at(-1)?.errorCode??'unknown failure'
+   const failure=reason==='turn_timeout'?'Hadron reached the five-minute limit for a conversation turn.'
+    :reason==='time_budget'?'Hadron reached the time limit for this conversation.':`This conversation stopped (${reason}).`
    changed({activity,text:ended&&!replies.length?'The conversation ended before a reply was produced.':'',state:ended?(view.state==='failed'||view.state==='needs_recovery'||!replies.length?'failed':view.state==='stopped'?'stopped':'completed'):'running',replies,
-    ...(view.state==='failed'||view.state==='needs_recovery'?{error:'This conversation stopped: '+(view.reason??view.turns.at(-1)?.errorCode??'unknown failure')+'. Its completed replies are saved.'}:{})})
+    ...(view.state==='failed'||view.state==='needs_recovery'?{error:failure+' Its completed replies are saved.'}:{})})
    if(ended){deps.remember(null);return}
    if(poll)clearTimeout(poll)
    poll=setTimeout(()=>void recover().catch(()=>{}),deps.pollMs??1000)
