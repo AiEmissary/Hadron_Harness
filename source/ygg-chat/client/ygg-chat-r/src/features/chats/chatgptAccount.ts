@@ -19,6 +19,7 @@ export async function fetchOpenAIUsageStatus(): Promise<OpenAIUsageResult> {
   return window.electronAPI!.openaiChatGPT.usage() as Promise<OpenAIUsageResult>
 }
 const models = [
+  ['gpt-6.3-astra', 'GPT-6.3 Astra', 'Reasoning model for complex coding, visual design and research.'],
   ['gpt-6-sol', 'GPT-6-Sol', 'Flagship GPT-6 model for complex, demanding work'],
   ['gpt-6.1-sol', 'GPT-6.1-Sol', 'Latest workhorse model for coding and everyday work.'],
   ['gpt-6-luna', 'GPT-6-Luna', 'Fast and efficient GPT-6 model'],

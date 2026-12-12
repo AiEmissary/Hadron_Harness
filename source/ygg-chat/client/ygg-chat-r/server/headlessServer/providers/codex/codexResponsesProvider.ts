@@ -7,6 +7,7 @@ import { attachPartialOutput } from '../openRouterProvider.js'
 import type { ProviderPartialOutput } from '../openRouterProvider.js'
 import type { CodexGenerateInput, CodexGenerateResult, CodexProviderOptions, CodexResponsesTransport } from './types.js'
 import { CODEX_BASE_URL, CODEX_ORIGINATOR } from './types.js'
+import { HADRON_CODEX_VERSION } from '../../../auth/hadronCodexVersion.js'
 
 function isCodexDevLoggingEnabled(): boolean {
   return /^(1|true|yes|on)$/i.test(process.env.YGG_CODEX_DEV_LOGS || '')
@@ -18,10 +19,7 @@ function previewForCodexLog(value: unknown, maxLength = 1200): string {
   return raw.length > maxLength ? `${raw.slice(0, maxLength)}...<truncated:${raw.length}>` : raw
 }
 
-// Match the verified Codex desktop bundled CLI, not the desktop app version.
-// The live catalog exposes GPT-6.1 Sol at 0.159.2 but not 0.155.0, despite the
-// bundled catalog's lower minimum. Keep both identity headers on this version.
-const CODEX_CLIENT_VERSION = '0.159.2'
+const CODEX_CLIENT_VERSION = HADRON_CODEX_VERSION
 const RESPONSES_LITE_HEADER = 'x-openai-internal-codex-responses-lite'
 const RESPONSES_LITE_WIRE_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const MAX_RESPONSES_LITE_SESSIONS = 500

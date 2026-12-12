@@ -90,7 +90,7 @@ describe('OpenAiChatgptProvider', () => {
   it.each([
     'gpt-5.2-codex', 'gpt-5.1-codex', 'gpt-5-codex', 'codex-mini-latest',
     'gpt-5.4-mini', 'gpt-5.5-pro', 'gpt-5.6-sol', 'gpt-5.6-luna', 'gpt-4o',
-    'gpt-5-future', 'gpt-6.1-sol-future',
+    'gpt-5-future', 'gpt-6.1-sol-future', 'gpt-6.3-astra',
   ])('preserves the selected model ID without a compatibility fallback: %s', modelName => {
     expect(normalizeOpenAIChatGPTModel(modelName)).toBe(modelName)
   })
@@ -118,9 +118,9 @@ describe('OpenAiChatgptProvider', () => {
         expect(headers.get('session-id')).toBe(body.prompt_cache_key)
         expect(headers.get('thread-id')).toBe(body.prompt_cache_key)
         expect(headers.get('x-session-affinity')).toBe(body.prompt_cache_key)
-        expect(headers.get('version')).toBe('0.159.2')
+        expect(headers.get('version')).toBe('0.177.1')
         expect(headers.get('originator')).toBe('codex_cli_rs')
-        expect(headers.get('user-agent')).toBe(`codex_cli_rs/0.159.2 (${process.platform}; ${process.arch}) Graviton`)
+        expect(headers.get('user-agent')).toBe(`codex_cli_rs/0.177.1 (${process.platform}; ${process.arch}) Graviton`)
         expect(body.input[0]).toEqual({
           type: 'additional_tools',
           role: 'developer',
@@ -296,8 +296,8 @@ describe('OpenAiChatgptProvider', () => {
       expect(headers.get('x-client-request-id')).toBe(body.prompt_cache_key)
       expect(headers.get('session-id')).toBe(body.prompt_cache_key)
       expect(headers.get('thread-id')).toBe(body.prompt_cache_key)
-      expect(headers.get('user-agent')).toBe(`codex_cli_rs/0.159.2 (${process.platform}; ${process.arch}) Graviton`)
-      expect(headers.get('version')).toBe('0.159.2')
+      expect(headers.get('user-agent')).toBe(`codex_cli_rs/0.177.1 (${process.platform}; ${process.arch}) Graviton`)
+      expect(headers.get('version')).toBe('0.177.1')
       expect(body.service_tier).toBeUndefined()
       expect(body.include).toEqual(['reasoning.encrypted_content', 'web_search_call.action.sources'])
       expect(body.tools).toEqual(expect.arrayContaining([{ type: 'web_search' }, { type: 'image_generation' }]))

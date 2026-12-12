@@ -1,6 +1,6 @@
 import {codexAllowance,type ProviderAllowance} from '../hadronTools/providerAllowance.js'
 import { spawn,type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { mkdirSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import { hadronToolTimeoutMs, isHadronToolSession, runHadronToolConversation } from '../hadronTools/types.js'
 import { startCodexRequestGuard, type CodexGuardFailure } from './hadronCodexRequestGuard.js'
@@ -11,9 +11,10 @@ import {WindowsOwnedWorkerHost} from './windowsOwnedWorker.js'
 import type { ProviderGenerateInput, ProviderGenerateOutput, ProviderStreamEventHandler } from '../headlessServer/providers/openRouterProvider.js'
 import type { HadronCodexStatus, HadronCodexSignInMethod } from './hadronCodexTypes.js'
 import { parseCodexBrowserPrompt } from './hadronCodexSignIn.js'
+import { HADRON_CODEX_VERSION } from './hadronCodexVersion.js'
 export type { HadronCodexStatus } from './hadronCodexTypes.js'
 
-export const HADRON_CODEX_VERSION = '0.166.0'
+export { HADRON_CODEX_VERSION } from './hadronCodexVersion.js'
 export const HADRON_CODEX_JOB_TIMEOUT_MS = 600000
 export const HADRON_CODEX_REQUEST_CHAR_LIMIT = 131072
 export function hadronCodexRequestFits(packet:string,instructions:string,systemPrompt=''):boolean{
@@ -110,7 +111,9 @@ export class HadronCodexRuntime {
   binary(): string {
     if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('Codex runtime target is not yet validated')
     const root = realpathSync(this.options.runtimeDirectory)
-    const native = path.join(root, 'node_modules', '@openai', 'codex-win32-x64')
+    const staged = path.join(root, 'node_modules', '.hadron-runtime', HADRON_CODEX_VERSION)
+    // Source builds can stage an upgrade alongside a CLI still in use.
+    const native = path.join(existsSync(staged) ? staged : root, 'node_modules', '@openai', 'codex-win32-x64')
     const manifest = JSON.parse(readFileSync(path.join(native, 'package.json'), 'utf8'))
     if (manifest.name !== '@openai/codex' || manifest.version !== `${HADRON_CODEX_VERSION}-win32-x64`) throw new Error('Unexpected Hadron Codex version')
     const binary = realpathSync(path.join(native, 'vendor', 'x86_64-pc-windows-msvc', 'bin', 'codex.exe'))

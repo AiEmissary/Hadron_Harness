@@ -1,6 +1,6 @@
 # Hadron Codex runtime
 
-Pinned, unmodified official `@openai/codex` 0.166.0, installed locally with scripts disabled.
+Pinned, unmodified official `@openai/codex` 0.177.1, installed locally with scripts disabled.
 Restore using `npm ci --ignore-scripts --no-audit --no-fund --workspaces=false` in this folder.
 The native Windows x64 package is bundled outside ASAR; other platforms remain gated.
 Retain the upstream Apache-2.0 LICENSE, NOTICE, native assets and package notices.

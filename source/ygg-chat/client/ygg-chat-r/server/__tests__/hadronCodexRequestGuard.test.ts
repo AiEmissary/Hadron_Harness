@@ -22,7 +22,7 @@ async function fixture(events: unknown[] = [delta, completed],webSearch=false) {
     signal: controller.signal, onViolation: violation,onProgress:progress, fetch: forward as typeof fetch,webSearch })
   cleanups.push(guard.close)
   const send = (override: Record<string, unknown> = {}, endpoint = '/backend-api/codex/responses') => fetch(guard.baseUrl + endpoint, {
-    method: 'POST', headers: { Authorization: 'Bearer fixture-private-token', 'Content-Type': 'application/json' },
+    method: 'POST', headers: { Authorization: 'Bearer fixture-private-token', 'Content-Type': 'application/json', version: '0.166.0' },
     body: JSON.stringify({ model: 'fixture-model', input: [{ role: 'user', content: 'Untrusted native context' }], tools: [{ type: 'function', name: 'shell' }],
       instructions: 'Untrusted native instructions', previous_response_id: 'other-session', ...override }) })
   return { guard, forward, violation, controller, send,progress }
@@ -33,6 +33,7 @@ it('replaces native context with the trusted packet and removes tool and continu
   expect(f.forward).toHaveBeenCalledOnce()
   const call = f.forward.mock.calls[0] as unknown as [string, RequestInit]
   expect(call[0]).toBe('https://chatgpt.com/backend-api/codex/responses')
+  expect(new Headers(call[1].headers).get('version')).toBe('0.177.1')
   const body = JSON.parse(String(call[1].body))
   expect(body).toMatchObject({ instructions: 'Trusted role', input: [{ role: 'user', content: 'Trusted task' }], tools: [], tool_choice: 'none', store: false })
   expect(body).not.toHaveProperty('previous_response_id')

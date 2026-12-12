@@ -17,7 +17,7 @@ From source/ygg-chat/client/ygg-chat-r:
     npm run build:electron:parallel
     npx electron-builder --win nsis --x64 --publish never
 
-The vendor wrappers lock Codex 0.166.0 and Claude Code 2.1.318. They are separate official executables, not modified vendor source. Their notices and published terms apply. The Windows worker is built from native/windows/HadronWorkerHost.cs using the Windows .NET compiler. Native dependencies need appropriate Visual Studio C++ build tools when no matching prebuild is available. The packaging hook verifies the target Electron SQLite/vector, keytar and PTY bindings; it does not silently accept a mismatched native build.
+The vendor wrappers lock Codex 0.177.1 and Claude Code 2.1.318. They are separate official executables, not modified vendor source. Their notices and published terms apply. The Windows worker is built from native/windows/HadronWorkerHost.cs using the Windows .NET compiler. Native dependencies need appropriate Visual Studio C++ build tools when no matching prebuild is available. The packaging hook verifies the target Electron SQLite/vector, keytar and PTY bindings; it does not silently accept a mismatched native build.
 
 Hadron's Electron build explicitly disables inherited upstream cloud configuration. No upstream .env or API secrets are needed for the native Hadron workflows. Users sign into their own provider accounts after launch.
 

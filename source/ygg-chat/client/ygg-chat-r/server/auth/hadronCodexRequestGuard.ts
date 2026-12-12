@@ -1,6 +1,7 @@
 import http from 'node:http'
 import {parseHadronImages,type HadronImage} from '../../../../shared/hadronImages.js'
 import { randomBytes } from 'node:crypto'
+import { HADRON_CODEX_VERSION } from './hadronCodexVersion.js'
 
 const upstream = 'https://chatgpt.com/backend-api/codex'
 // Bound retained data, not cumulative SSE traffic. Reasoning/delta envelopes can
@@ -186,7 +187,7 @@ export async function startCodexRequestGuard(options: {
 function headers(req: http.IncomingMessage): Record<string, string> {
   const authorization = req.headers.authorization
   if (!authorization?.startsWith('Bearer ')) throw new Error('Native subscription authorization required')
-  return { Authorization: authorization, ...Object.fromEntries(['chatgpt-account-id', 'originator', 'version', 'openai-beta', 'user-agent', 'session_id', 'x-codex-turn-metadata', 'x-codex-beta-features']
+  return { Authorization: authorization, version: HADRON_CODEX_VERSION, ...Object.fromEntries(['chatgpt-account-id', 'originator', 'openai-beta', 'user-agent', 'session_id', 'x-codex-turn-metadata', 'x-codex-beta-features']
     .flatMap(key => typeof req.headers[key] === 'string' ? [[key, req.headers[key] as string]] : [])) }
 }
 async function boundedBody(response: Response, limit: number): Promise<Uint8Array> {
