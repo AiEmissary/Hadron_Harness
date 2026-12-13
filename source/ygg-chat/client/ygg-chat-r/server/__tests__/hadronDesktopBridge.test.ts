@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
@@ -28,6 +30,8 @@ function bridge(enabled: boolean, runtime?: any) {
     HadronChatgptProbe: class { models() { return [] } run() { return {} } },
     desktopProjectDraftHost:{enable:()=>{},get:()=>projectService,availability:()=>projectService.availability()},
     projectApplicationAuthority:{install:()=>{},installAutomation:()=>{}},projectCheckHost:{install:()=>{}},desktopContinuousHost:{get:()=>({})},
+    // The animation host is built in this section; only its registration matters here.
+    HadronAnimationHost: class { request() { return {} } }, path, hashBytes: createHash, app: { getPath: () => 'fixture-user-data', isPackaged: false },
     HADRON_LIVE_COLLABORATION_ENABLED: enabled, createDesktopCollaborationAccess, desktopCollaborationHost: host })
   return { host, call: (name: string, event = { sender: contents, senderFrame: frame },...args:any[]) => handlers.get(name)!(event,...args), contents,projectCalls,hasChannel:(name:string)=>handlers.has(name) }
 }

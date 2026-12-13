@@ -1,6 +1,6 @@
-# Hadron Harness - Release 6.0.11
+# Hadron Harness - Release 6.0.12
 
-Install **Hadron-Harness-6.0.11-win-x64.exe** on Windows x64. The installer lets you choose a location and creates a desktop shortcut. Close Hadron before upgrading. Saved chats, projects and account connections are stored in `%APPDATA%\Hadron-Harness`. The local test build uses this same profile.
+Install **Hadron-Harness-6.0.12-win-x64.exe** on Windows x64. The installer lets you choose a location and creates a desktop shortcut. Close Hadron before upgrading. Saved chats, projects and account connections are stored in `%APPDATA%\Hadron-Harness`. The local test build uses this same profile.
 
 ## Using Hadron
 
@@ -14,13 +14,22 @@ Install **Hadron-Harness-6.0.11-win-x64.exe** on Windows x64. The installer lets
 
 ## Tools and software
 
-Electron, its Node engine, the Windows worker, Codex 0.166.0, Claude Code 2.1.318 and the native runtime dependencies are bundled. You do not need to install Electron or Visual Studio Code. Connect your own ChatGPT and/or Claude subscription after opening Hadron. Internet access is needed for sign-in and AI work. Project-specific language toolchains or programs may still need installing; Setup reports optional software.
+Electron, its Node engine, the Windows worker, Codex 0.177.1, Claude Code 2.1.318 and the native runtime dependencies are bundled. You do not need to install Electron or Visual Studio Code. Connect your own ChatGPT and/or Claude subscription after opening Hadron. Internet access is needed for sign-in and AI work. Project-specific language toolchains or programs may still need installing; Setup reports optional software.
 
 ChatGPT defaults to the official Codex browser OAuth flow. Device-code sign-in is an optional alternative and may require enabling in account security settings or by your workspace administrator. Claude automatically reuses your normal Claude Code subscription sign-in and runs requests through the bundled official CLI's non-interactive print mode (claude -p / --print). Existing Hadron-only sign-ins remain usable as a fallback. No separate Hadron login is needed when Claude Code is already connected. If no sign-in is available, Connect Claude uses the official CLI's normal login. The provider CLI notice in Settings and the setup popup explains account eligibility, provider terms, workspace rules and allowances. Browser sign-in does not bypass a workspace restriction on Codex access.
 
 The custom Tool library is in **Settings > Agents and tools > Tool library**. The installed library is `%APPDATA%\Hadron-Harness\hadron-tools`. Normal file-reading, editing and coding tools are built in; they do not require you to add a custom tool. New custom tools are disabled until reviewed and enabled.
 
-## New in release 6.0.11
+## New in release 6.0.12
+
+- ChatGPT supports GPT-6.3 Astra, with the bundled Codex engine updated to 0.177.1.
+- The chat tree shows who wrote each reply and keeps replies in the order they were written.
+- Continuous conversations have a debate intensity setting.
+- When a job reaches its time limit, Hadron keeps the report written so far instead of losing it. Claude jobs now respect Hadron's job deadlines.
+- Built-in animation tools are available without adding a custom tool.
+- An interrupted ChatGPT continuation request is recovered, and a failure to list ChatGPT models no longer triggers model recovery by mistake.
+
+## Included from release 6.0.11
 
 - Paste screenshots and copied pictures directly into the chat message box with **Ctrl+V**. Removable previews appear before sending. ChatGPT and Claude can read the pictures, with or without a caption.
 - Individual text chat includes DeepSeek V4.1 Flash through OVHcloud and Qwen 3.8 27B through Groq. Availability depends on the provider, and Qwen requires a Groq API key. Hadron shows rate-limit information and the retry time supplied by the provider when available.
