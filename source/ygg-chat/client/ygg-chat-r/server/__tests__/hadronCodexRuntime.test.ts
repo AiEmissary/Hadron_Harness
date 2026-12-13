@@ -233,7 +233,7 @@ it.each(['timeout','output_limit'] as const)('reports the bounded %s failure and
   if(args[0]==='--version')return{code:0,text:`codex-cli ${HADRON_CODEX_VERSION}`}
   if(args[0]==='login')return{code:0,text:'Logged in using ChatGPT'}
   expect(options.timeout).toBe(HADRON_CODEX_JOB_TIMEOUT_MS)
-  expect(options.timeout).toBe(600000)
+  expect(options.timeout).toBe(30 * 60_000)
   return{code:null,text:'private provider detail',category}
  })
  const runtime=new HadronCodexRuntime({runtimeDirectory:profile,profileDirectory:profile,openBrowser:vi.fn(),run,onJobDiagnostic:diagnostic})

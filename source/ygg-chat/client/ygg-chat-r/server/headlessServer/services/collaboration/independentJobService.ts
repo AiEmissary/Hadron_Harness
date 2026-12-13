@@ -1,5 +1,6 @@
 import { admittedHadronModel, isHostedChatProvider, type HadronProvider } from '../../../../../../shared/hadronProviders.js'
 import { HADRON_JOB_TIME_LIMIT, HADRON_TIME_LIMIT, hadronAgentOutcomeFailure } from '../../../../../../shared/hadronWorkOutcome.js'
+import { HADRON_AGENT_JOB_TIMEOUT_MS, HADRON_RESEARCH_JOB_TIMEOUT_MS, HADRON_TEXT_JOB_TIMEOUT_MS, hadronReportMarginMs } from '../../../../../../shared/hadronJobLimits.js'
 import { parseIndependentJob, type IndependentJobInput, type IndependentJobStatus, type IndependentJobTree } from '../../../../../../shared/independentJobs.js'
 import type { IndependentJobsRepo } from '../../persistence/independentJobsRepo.js'
 import type { SubagentRunRepo } from '../../persistence/subagentRunRepo.js'
@@ -13,9 +14,6 @@ import { isHadronToolSession, withHadronToolDeadline } from '../../../hadronTool
 import { hadronTimeFailure } from './timeFailure.js'
 import { CODEX_FAILURE_REASONS } from '../../../auth/hadronCodexRuntime.js'
 import { CLAUDE_FAILURE_REASONS, CLAUDE_SIGN_IN_REQUIRED } from '../../providers/claudeCodeRuntime.js'
-
-/** Time for final reporting, with no new tool calls. */
-export function independentJobReportMarginMs(deadlineMs: number): number { return Math.min(60_000, Math.floor(deadlineMs / 4)) }
 
 interface ActiveJob { controller: AbortController; promise: Promise<void>; handle?: string; progress?: string }
 
@@ -106,9 +104,11 @@ export class IndependentJobService {
     if (!ownerId || ownerId.length > 128) throw new Error('Invalid owner')
     const input = parseIndependentJob(raw); this.authorize(ownerId, input)
     if (!admittedHadronModel(this.deps,input.provider,input.modelName)) throw new Error('Model not admitted')
-    const deadlineMs = this.deps.deadlineMs ?? (input.toolMode ? 600000 : 120000)
+    const saved = this.deps.jobs.get(input.id, ownerId)
+    const deadlineMs = saved ? JSON.parse(saved.config_json).deadlineMs : this.deps.deadlineMs ?? (
+      input.toolMode === 'agent' ? HADRON_AGENT_JOB_TIMEOUT_MS : input.toolMode ? HADRON_RESEARCH_JOB_TIMEOUT_MS : HADRON_TEXT_JOB_TIMEOUT_MS)
     if (input.toolMode && !this.deps.toolSession) throw new Error('Hadron tools are unavailable in this host')
-    if (!Number.isSafeInteger(deadlineMs) || deadlineMs < 1 || deadlineMs > 600000) throw new Error('Invalid job deadline')
+    if (!Number.isSafeInteger(deadlineMs) || deadlineMs < 1 || deadlineMs > HADRON_AGENT_JOB_TIMEOUT_MS) throw new Error('Invalid job deadline')
     const conversationHistory = this.deps.history?.(ownerId, input) ?? []
     if (isHostedChatProvider(input.provider) && conversationHistory.length) throw new Error('Hosted chat requires a text-only handover')
     const configJson = JSON.stringify({ ...input, deadlineMs })
@@ -139,7 +139,7 @@ export class IndependentJobService {
       const toolSession = baseSession && isHadronToolSession(baseSession)
         ? withHadronToolDeadline(baseSession, deadlineAt) : baseSession
       if (isHadronToolSession(toolSession) && toolSession.deadlineAt!==undefined) {
-        toolSession.toolCutoffAt = toolSession.deadlineAt - independentJobReportMarginMs(deadlineMs)
+        toolSession.toolCutoffAt = toolSession.deadlineAt - hadronReportMarginMs(deadlineMs)
         toolSession.saveProgress = text => { entry.progress = text }
       }
       const child = await this.deps.agents.spawnDetached({ conversationId: input.conversationId, parentMessageId: input.anchorMessageId,

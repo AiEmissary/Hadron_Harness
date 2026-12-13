@@ -137,7 +137,7 @@ it('admits Claude separately and retains the provider on independent jobs',async
 })
 it('gives tool jobs an agent deadline before the hard stop so a final or partial report can be saved', async () => {
   const { admitHadronToolSession } = await import('../../../hadronTools/types.js')
-  const { independentJobReportMarginMs } = await import('../collaboration/independentJobService.js')
+  const { hadronReportMarginMs } = await import('../../../../../../shared/hadronJobLimits.js')
   const f = fixture(600000)
   const sessions: any[] = []
   const service = new IndependentJobService({ ...f.deps, toolSession: () => admitHadronToolSession({ instructions: 'x', invoke: async () => null }) })
@@ -145,8 +145,9 @@ it('gives tool jobs an agent deadline before the hard stop so a final or partial
   const before = Date.now()
   try {
     await service.start('owner', { ...f.a, toolMode: 'web' })
-    expect(independentJobReportMarginMs(600000)).toBe(60000)
-    expect(independentJobReportMarginMs(1000)).toBe(250)
+    expect(hadronReportMarginMs(600000)).toBe(60000)
+    expect(hadronReportMarginMs(1000)).toBe(100)
+    expect(hadronReportMarginMs(3_600_000)).toBe(180000)
     expect(sessions).toHaveLength(1)
     expect(sessions[0].deadlineAt).toBeGreaterThanOrEqual(before + 600000)
     expect(sessions[0].deadlineAt).toBeLessThanOrEqual(Date.now() + 600000)

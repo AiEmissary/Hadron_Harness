@@ -12,16 +12,17 @@ import type { ProviderGenerateInput, ProviderGenerateOutput, ProviderStreamEvent
 import type { HadronCodexStatus, HadronCodexSignInMethod } from './hadronCodexTypes.js'
 import { parseCodexBrowserPrompt } from './hadronCodexSignIn.js'
 import { HADRON_CODEX_VERSION } from './hadronCodexVersion.js'
+import { HADRON_PROVIDER_REQUEST_TIMEOUT_MS } from '../../../../shared/hadronJobLimits.js'
 export type { HadronCodexStatus } from './hadronCodexTypes.js'
 
 export { HADRON_CODEX_VERSION } from './hadronCodexVersion.js'
-export const HADRON_CODEX_JOB_TIMEOUT_MS = 600000
+export const HADRON_CODEX_JOB_TIMEOUT_MS = HADRON_PROVIDER_REQUEST_TIMEOUT_MS
 export const HADRON_CODEX_REQUEST_CHAR_LIMIT = 131072
 export function hadronCodexRequestFits(packet:string,instructions:string,systemPrompt=''):boolean{
  return JSON.stringify([{role:'user',content:packet}]).length+systemPrompt.length+1+instructions.length<=HADRON_CODEX_REQUEST_CHAR_LIMIT
 }
 export const CODEX_FAILURE_REASONS = Object.freeze({
- timeout:'ChatGPT reached Hadron’s 10-minute request limit.',
+ timeout:'ChatGPT reached Hadron’s 30-minute request limit.',
  cancelled:'The ChatGPT request was stopped before it finished.',
  output_limit:'ChatGPT returned more output than this request allows.',
  connection:'The ChatGPT connection changed during this request.',
@@ -40,6 +41,8 @@ export const CODEX_FAILURE_REASONS = Object.freeze({
  network:'The ChatGPT network connection failed while receiving this response.',
  network_before_response:'The connection to ChatGPT failed before any reply arrived.',
  request_policy:'Hadron could not admit or forward this ChatGPT request.',
+ rate_limit:'ChatGPT reported that its usage allowance or rate limit has been reached.',
+ temporarily_unavailable:'ChatGPT reported that its service was temporarily unavailable.',
  worker:'Hadron’s ChatGPT worker exited before the request finished.',
  configuration:'Hadron’s ChatGPT worker rejected its configuration.',
 })
@@ -423,7 +426,7 @@ export class HadronCodexRuntime {
       const rejected=guard?.result(),stage=rejected?.stage
       if(webSearch&&stage?.startsWith('search_receipt_missing')){record('search_receipt_missing');throw Error('ChatGPT did not execute web search with this model. Select a search-capable model and try again.')}
       if(rejected?.requests===1&&!rejected.completed&&!rejected.text&&(stage==='upstream_http_503'||stage==='upstream_http_429')){record(stage);throw new Error(`Hadron ChatGPT temporarily unavailable [${stage}]`)}
-      const reason=deadline.aborted||captureResult?.category==='timeout'?'timeout':captureResult?.category==='output_limit'?'output_limit':input.signal?.aborted||this.closing?'cancelled':epoch!==this.epoch?'connection':rejected?.failure??(captureResult?.category==='configuration'?'configuration':captureResult&&captureResult.code!==0?'worker':'incomplete')
+      const reason=deadline.aborted||captureResult?.category==='timeout'?'timeout':captureResult?.category==='output_limit'?'output_limit':input.signal?.aborted||this.closing?'cancelled':epoch!==this.epoch?'connection':stage==='upstream_http_429'?'rate_limit':stage==='upstream_http_503'?'temporarily_unavailable':rejected?.failure??(captureResult?.category==='configuration'?'configuration':captureResult&&captureResult.code!==0?'worker':'incomplete')
       record(reason)
       // With no response data, the broker can retry this model step with a
       // fresh worker. Its existing budget and tool receipts remain in force.

@@ -342,13 +342,13 @@ it('names a failed review and retains the completed peer review without retrying
   await count(f,2);f.pending[0]('Implemented calculator');f.pending[1]('Independent analysis');await count(f,4)
   f.pending[3]('B completed review: inspect the arithmetic tests')
   await vi.waitFor(()=>expect(f.sessions.workflowRuns('full','owner').find(stage=>stage.stage_id==='review_b')?.run_id).toBeTruthy())
-  f.failures[2](Error('ChatGPT reached Hadron’s 10-minute request limit. No automatic retry was made.'))
+  f.failures[2](Error('ChatGPT reached Hadron’s 30-minute request limit. No automatic retry was made.'))
   expect((await work).error).toBeTruthy()
   const status=f.service.status('owner','full')!
   expect(status.status).toBe('failed')
   expect(status.error).toContain('Agent A (ChatGPT) could not complete its review.')
-  expect(f.runs.getRunById(f.sessions.workflowRuns('full','owner').find(stage=>stage.stage_id==='review_a')!.run_id!)?.error).toBe('ChatGPT reached Hadron’s 10-minute request limit. No automatic retry was made.')
-  expect(status.error).toContain('10-minute request limit')
+  expect(f.runs.getRunById(f.sessions.workflowRuns('full','owner').find(stage=>stage.stage_id==='review_a')!.run_id!)?.error).toBe('ChatGPT reached Hadron’s 30-minute request limit. No automatic retry was made.')
+  expect(status.error).toContain('30-minute request limit')
   expect(status.collaboration!.stages.find(stage=>stage.id==='review_b')?.text).toContain('B completed review')
   expect(f.generate).toHaveBeenCalledTimes(4)
  }finally{f.service.stop('owner','full');await work;f.cleanup()}
