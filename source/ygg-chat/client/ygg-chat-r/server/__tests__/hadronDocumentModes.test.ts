@@ -86,10 +86,14 @@ it('gives each continuous turn the document tool list and does not fail a turn t
  expect(continuousTurnToolSession(research,[]).maxRequests).toBe(8)
 })
 
-it('requires a relevant source attempt before a continuous contribution, including an honest failure report',async()=>{
+it('asks for a source attempt before a continuous contribution, keeps an unchecked reply clearly marked, and accepts an honest failure report',async()=>{
  const research=admitHadronToolSession({instructions:'Web tools',invoke:async()=>{throw Error('Source unavailable')}})
  const session=continuousTurnToolSession(research,[])
- await expect(runHadronToolConversation({session,task:'Check the claim',signal:new AbortController().signal,generate:async()=>JSON.stringify({answer:'Verified without checking.'})})).rejects.toThrow('without attempting')
+ const unchecked=vi.fn(async()=>JSON.stringify({answer:'Verified without checking.'}))
+ const kept=await runHadronToolConversation({session,task:'Check the claim',signal:new AbortController().signal,generate:unchecked})
+ // One correction asks for a check; a second unchecked answer is kept, never presented as checked.
+ expect(unchecked).toHaveBeenCalledTimes(2);expect(unchecked.mock.calls[1][0]).toContain('HOST PROTOCOL CORRECTION')
+ expect(kept).toBe('Verified without checking.\n\nHadron note: this reply did not attempt a source check, so its factual claims were not checked in this turn.')
  const next=continuousTurnToolSession(research,[]);let turn=0
  const answer=await runHadronToolConversation({session:next,task:'Check the claim',signal:new AbortController().signal,generate:async()=>++turn===1?JSON.stringify({tool:'web_read',arguments:{url:'https://example.com'}}):JSON.stringify({answer:'The source check failed; the claim remains unverified.'})})
  expect(answer).toContain('unverified');expect(next.evidenceAttempted?.()).toBe(true)

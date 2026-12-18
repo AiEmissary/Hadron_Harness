@@ -16,7 +16,7 @@ it('starts a fresh bounded continuous handover after a context failure instead o
  expect(api.continueSaved).not.toHaveBeenCalled();expect(api.start).toHaveBeenCalledWith(expect.objectContaining({maxTurns:7,debateLevel:3}))
  const goal=(api.start as any).mock.calls[0][0].goal
  expect(goal.length).toBeLessThan(9000);expect(goal).toContain('Finish the approved work.');expect(goal).toContain('Earlier conversation was reduced')
- expect(events.at(-1)?.error).toContain('context_limit')
+ expect(events.at(-1)?.error).toBe('This conversation stopped. The provider rejected the context size. Continue in a new saved session after compacting the history.')
 })
 const request=(workType:WorkspaceRunRequest['workType']):WorkspaceRunRequest=>({id:'request',chatId:'chat',projectId:'project',workType,permission:'chat',agent:'a',models:{a:{provider:'openaichatgpt',modelName:'model-a'},b:{provider:'claudecode',modelName:'model-b'}},maxTurns:100,folder:undefined,question:{id:'question',parentId:null,role:'user',text:'Continue this work',state:'completed'},answerId:'answer',path:[]})
 const wait=async(condition:()=>boolean)=>{for(let i=0;i<100;i++){if(condition())return;await new Promise(resolve=>setImmediate(resolve))}throw Error('Task did not settle')}

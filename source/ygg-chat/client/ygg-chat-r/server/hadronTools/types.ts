@@ -28,6 +28,8 @@ export interface HadronToolSession {
   requireEvidenceAttempt?: boolean
   evidenceAttempted?(): boolean
   evidenceInstruction?:string
+  /** When set, an answer still lacking the required evidence attempt after one correction is kept with this note instead of failing. */
+  missingEvidenceNote?:string
   instructions: string
   invoke(name: string, args: unknown, signal: AbortSignal): Promise<unknown>
 }
@@ -116,7 +118,10 @@ export async function runHadronToolConversation(input: {
   let operations=0,repeatedRequests=0,forceFinal=false
   const finish = (answer: string,finished?:boolean,canCorrect=false,blocker?:string,stopReason?:'time_limit'|'request_limit'|'agent_stalled'): string | undefined => {
     if (input.session.requireEvidenceAttempt && !input.session.evidenceAttempted?.()) {
-      if (correctedNoCheck) throw new Error('An answer was returned without attempting the required evidence check; no check completed')
+      if (correctedNoCheck) {
+        if (input.session.missingEvidenceNote) return answer + '\n\n' + input.session.missingEvidenceNote
+        throw new Error('An answer was returned without attempting the required evidence check; no check completed')
+      }
       correctedNoCheck = true
       transcript.push({ role: 'assistant', content: answer }, { role: 'user', content: 'HOST PROTOCOL CORRECTION: The required evidence operation has not been attempted. '+(input.session.evidenceInstruction??'Use the supplied JSON host tool protocol now to attempt a relevant web_read, web_search or enabled tool. Native tools being disabled does not disable this protocol. tool_list alone is not evidence. If an operation is unavailable its actual host error can establish that limitation. Return a final report only after the attempt.')+' This correction uses the existing request budget; do not invent results.' })
       return undefined

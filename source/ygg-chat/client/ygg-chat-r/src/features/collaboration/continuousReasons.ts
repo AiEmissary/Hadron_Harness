@@ -1,0 +1,13 @@
+/** Plain-language explanations of why a continuous conversation paused, stopped or failed. */
+const REASONS:Record<string,string>={final_check_complete:'Paused after the final checking pass. Read the remaining concerns before continuing.',similar_replies:'Paused because recent replies strongly overlap. Add a new direction for both agents, then Resume.',context_limit:'The provider rejected the context size. Continue in a new saved session after compacting the history.',rate_limit:'The provider reported a rate limit. Wait before explicitly continuing.',service_unavailable:'The provider is temporarily unavailable. Try continuing later.',authentication_required:'Sign in to the affected subscription again, then continue.',provider_timeout:'The provider response timed out. Completed replies are saved; continuing starts a new request.',connection_lost:'The provider connection was lost. The request may have run; check its log before continuing.',context_budget:'The context exceeds the supported size. Start a new conversation with a shorter goal or fewer instructions.',evidence_check_missing:'The agent stopped checking sources and gave no usable reply. Add a direction such as which source to check, then continue.',
+unusable_reply:'The agent twice replied in a form Hadron could not use. Completed replies are saved; continuing starts a new request.',
+time_limit:'The request reached its time limit before a reply was finished. Completed replies are saved; continuing starts a new request.',
+request_limit:'The agent used all its source-check requests for this turn without giving a reply. Continuing starts a new request.',
+output_limit:'The reply was longer than Hadron allows for one turn. Ask for shorter replies, then continue.',
+worker_failed:'The provider program stopped before the reply finished. Completed replies are saved; continuing starts a new request.',
+incomplete_response:'The provider ended its response before the reply was complete. Completed replies are saved; continuing starts a new request.',
+turn_timeout:'A reply took longer than the five-minute limit for one turn. Completed replies are saved; continuing starts a new request.',
+time_budget:'The conversation reached its overall time limit. Completed replies are saved.',
+cancelled_or_deadline:'The request was stopped or reached its deadline. Completed replies are saved.',
+turn_failed_no_retry:'The turn failed for a reason Hadron does not recognise. Completed replies are saved; continuing starts a new request.'}
+export function continuousReasonText(reason:string):string{return REASONS[reason]??reason.replaceAll('_',' ')}

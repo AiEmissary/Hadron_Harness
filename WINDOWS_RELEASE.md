@@ -1,6 +1,6 @@
-# Hadron Harness - Release 6.0.13
+# Hadron Harness - Release 6.0.14
 
-Install **Hadron-Harness-6.0.13-win-x64.exe** on Windows x64. The installer lets you choose a location and creates a desktop shortcut. Close Hadron before upgrading. Saved chats, projects and account connections are stored in `%APPDATA%\Hadron-Harness`. The local test build uses this same profile.
+Install **Hadron-Harness-6.0.14-win-x64.exe** on Windows x64. The installer lets you choose a location and creates a desktop shortcut. Close Hadron before upgrading. Saved chats, projects and account connections are stored in `%APPDATA%\Hadron-Harness`. The local test build uses this same profile.
 
 ## Using Hadron
 
@@ -20,7 +20,13 @@ ChatGPT defaults to the official Codex browser OAuth flow. Device-code sign-in i
 
 The custom Tool library is in **Settings > Agents and tools > Tool library**. The installed library is `%APPDATA%\Hadron-Harness\hadron-tools`. Normal file-reading, editing and coding tools are built in; they do not require you to add a custom tool. New custom tools are disabled until reviewed and enabled.
 
-## New in release 6.0.13
+## New in release 6.0.14
+
+- Continuous conversations no longer stop when an agent writes a reply but says its work is unfinished or that it needs something. The reply is kept and the conversation carries on.
+- If an agent still gives no source check after being asked once, its reply is kept with a note that its claims were not checked in that turn, instead of the turn failing.
+- When a turn does fail, the panel names the reason (for example a time or output limit, a reply Hadron could not use, or the provider ending its response early) instead of "turn failed no retry". The counter says that failed attempts use up turns.
+
+## Included from release 6.0.13
 
 - Individual jobs have longer time limits: up to 15 minutes for a text reply, 30 minutes with research tools and 60 minutes in Agent mode. Jobs with tools keep the last tenth of their time, up to 3 minutes, for a final report. A single ChatGPT request may take up to 30 minutes.
 - When ChatGPT stops because of a usage or rate limit, or because its service is temporarily unavailable, the failure message says so.

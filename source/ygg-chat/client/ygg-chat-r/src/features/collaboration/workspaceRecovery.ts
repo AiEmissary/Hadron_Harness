@@ -1,4 +1,5 @@
 import {workspaceRunFailureText} from './workspaceRunner'
+import {continuousReasonText} from './continuousReasons'
 import {continuationFailure} from '../../../../../shared/workspaceContinuation'
 import {IndependentJobMissing} from './independentClient'
 import {workspaceSharedFailureText} from './workspaceSharedFailure'
@@ -96,7 +97,7 @@ export function observeWorkspaceJob(session:WorkspaceSession,chatId:string,deps:
      parent=nextId
     }
     if(view.workersEnded&&!turns.length)reply('This conversation ended before a reply was saved.','failed',{kind:'continuous',id,nodeId:'empty'})
-    error(view.state==='failed'?'This conversation stopped: '+(view.reason??view.turns.at(-1)?.errorCode??'unknown failure')+'. Saved replies are available.':null);settle(view.workersEnded)
+    error(view.state==='failed'?'This conversation stopped. '+continuousReasonText(view.reason??view.turns.at(-1)?.errorCode??'unknown failure'):null);settle(view.workersEnded)
    }else{
     const view=await deps.project.status(id);if(disposed)return
     const projected=projectHistoryChat(initial.projectId,view)

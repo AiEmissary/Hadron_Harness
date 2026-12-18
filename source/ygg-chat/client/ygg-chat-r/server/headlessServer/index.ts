@@ -18,7 +18,7 @@ import {inspectSavedWindowsWorkerEpoch} from '../hadronTools/windowsWorkerEviden
 import {ProjectBuildCoordinator} from '../hadronTools/projectBuildCoordinator.js'
 import {ProjectWriteStore} from '../hadronTools/projectWrites.js'
 import {projectApplicationAuthority} from '../hadronTools/projectApplicationAuthority.js'
-import {continuousFailure} from '../hadronTools/continuousMemory.js'
+import {continuousAgentReportedOutcome,continuousFailure} from '../hadronTools/continuousMemory.js'
 import {ContinuousChatService,continuousTurnToolSession,desktopContinuousHost,type ContinuousBinding} from '../hadronTools/continuousChat.js'
 import {HADRON_ANIMATION_OUTPUT_CONTRACT} from '../../../../shared/hadronAnimation.js'
 import {getHeadlessSubagentModePrompt} from './services/headlessSystemPrompt.js'
@@ -481,6 +481,9 @@ export function registerHeadlessServerRoutes(app: Express, deps: HeadlessServerR
             {signal,toolPolicy:'none',toolSession,onPrepared:prepared=>{if(!prepared.handle||binding)throw Error('Continuous run not bound');const run=assertRun(prepared.runId,prepared.handle);if(run.status!=='running')throw Error('Continuous provider not running');binding={runId:prepared.runId,handle:prepared.handle,streamId:prepared.streamId};onPrepared(binding)}})
           if(!binding||child.runId!==binding.runId||child.handle!==binding.handle||child.streamId!==binding.streamId)throw Error('Continuous provider identity changed')
           const terminal=await subagentRunService.waitForTerminal(binding.handle,signal),run=assertRun(binding.runId,binding.handle)
+          // A written reply that the agent itself marked unfinished, unconfirmed or waiting for the user is
+          // still that agent's contribution to the discussion. Keep it; only failed or host-stopped runs fail the turn.
+          if(terminal?.id===binding.runId&&run.status==='error'&&run.final_response?.trim()&&continuousAgentReportedOutcome(run.error))return {text:run.final_response,binding}
           if(terminal?.id!==binding.runId||terminal.status!=='completed'||run.status!=='completed'||!run.final_response){
             if(/^Hadron ChatGPT temporarily unavailable \[upstream_http_(503|429)\]$/.test(run.error??''))throw Error(run.error!)
             throw Error(continuousFailure(new Error(run.error??'Continuous turn did not complete')))

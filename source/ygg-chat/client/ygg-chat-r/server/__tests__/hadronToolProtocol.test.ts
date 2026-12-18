@@ -49,6 +49,9 @@ it('requires a real evidence attempt in verification, with at most one bounded c
  const refused=vi.fn().mockResolvedValue('{"answer":"No checks"}')
  await expect(runHadronToolConversation({session:{...session,evidenceAttempted:()=>false},task:'Check',signal:new AbortController().signal,generate:refused})).rejects.toThrow('without attempting')
  expect(refused).toHaveBeenCalledTimes(2)
+ const noted=vi.fn().mockResolvedValue('{"answer":"My debate reply"}')
+ expect(await runHadronToolConversation({session:{...session,evidenceAttempted:()=>false,missingEvidenceNote:'Unchecked.'},task:'Check',signal:new AbortController().signal,generate:noted})).toBe('My debate reply\n\nUnchecked.')
+ expect(noted).toHaveBeenCalledTimes(2);expect(noted.mock.calls[1][0]).toContain('HOST PROTOCOL CORRECTION')
 })
 it('reserves the last request for synthesis without increasing the configured budget',async()=>{
  const invoke=vi.fn(async()=>({text:'observed file evidence'}))

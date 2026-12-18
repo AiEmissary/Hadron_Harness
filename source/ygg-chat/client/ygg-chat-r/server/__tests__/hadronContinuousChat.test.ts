@@ -4,7 +4,10 @@ import os from 'node:os'
 import path from 'node:path'
 import {createRequire} from 'node:module'
 import {beforeEach,afterEach,expect,it,vi} from 'vitest'
-import {continuousFailure,similarRepeatedReplies} from '../hadronTools/continuousMemory.js'
+import {continuousAgentReportedOutcome,continuousFailure,similarRepeatedReplies} from '../hadronTools/continuousMemory.js'
+import {CODEX_FAILURE_REASONS} from '../auth/hadronCodexRuntime.js'
+import {CLAUDE_FAILURE_REASONS} from '../headlessServer/providers/claudeCodeRuntime.js'
+import {HADRON_AGENT_INCOMPLETE,HADRON_AGENT_STALLED,HADRON_COMPLETION_UNCONFIRMED,HADRON_LEGACY_AGENT_INCOMPLETE,HADRON_NEEDS_USER_PREFIX,HADRON_TIME_LIMIT,HADRON_UNUSABLE_REPLY} from '../../../../shared/hadronWorkOutcome.js'
 import {ContinuousChatService} from '../hadronTools/continuousChat.js'
 import {continuousWorkspaceTransport} from '../../src/features/collaboration/workspaceContinuousTransport'
 import {composeSharedContext} from '../../src/features/collaboration/attachmentContext'
@@ -396,6 +399,26 @@ it('keeps discussing after a completed memory summary exceeds the UTF-8 limit',a
 })
 it('classifies known provider failures without returning raw diagnostic text',()=>{
  for(const [message,expected] of [['rate limit exceeded','rate_limit'],['401 unauthorized','authentication_required'],['request timeout','provider_timeout'],['ECONNRESET connection lost','connection_lost'],['maximum context length exceeded','context_limit'],['unknown private error','turn_failed_no_retry']])expect(continuousFailure(Error(message))).toBe(expected)
+})
+it('names the real reason for Hadron and provider failures instead of the generic label',()=>{
+ for(const [message,expected] of [
+  ['An answer was returned without attempting the required evidence check; no check completed','evidence_check_missing'],
+  ['Expected a tool request or final answer within the request budget. Reply began: x','unusable_reply'],[HADRON_UNUSABLE_REPLY,'unusable_reply'],
+  [HADRON_TIME_LIMIT,'time_limit'],['Research budget reached without the required evidence check','evidence_check_missing'],
+  [CODEX_FAILURE_REASONS.timeout,'time_limit'],[CODEX_FAILURE_REASONS.output_limit,'output_limit'],[CODEX_FAILURE_REASONS.provider_output_limit,'output_limit'],
+  [CODEX_FAILURE_REASONS.text_limit,'output_limit'],[CODEX_FAILURE_REASONS.incomplete,'incomplete_response'],[CODEX_FAILURE_REASONS.stream_ended,'incomplete_response'],
+  [CODEX_FAILURE_REASONS.empty_answer,'incomplete_response'],[CODEX_FAILURE_REASONS.provider_failed,'incomplete_response'],[CODEX_FAILURE_REASONS.worker,'worker_failed'],
+  [CODEX_FAILURE_REASONS.context_limit,'context_limit'],[CODEX_FAILURE_REASONS.usage_limit,'rate_limit'],[CODEX_FAILURE_REASONS.rate_limit,'rate_limit'],
+  [CODEX_FAILURE_REASONS.temporarily_unavailable,'service_unavailable'],[CODEX_FAILURE_REASONS.network,'connection_lost'],
+  [CLAUDE_FAILURE_REASONS.usage_limit,'rate_limit'],[CLAUDE_FAILURE_REASONS.provider_unavailable,'service_unavailable'],[CLAUDE_FAILURE_REASONS.timeout,'time_limit'],
+  [CLAUDE_FAILURE_REASONS.host_timeout,'time_limit'],[CLAUDE_FAILURE_REASONS.context_limit,'context_limit'],[CLAUDE_FAILURE_REASONS.invalid_format,'unusable_reply'],
+  [CLAUDE_FAILURE_REASONS.format_turn_limit,'unusable_reply'],[CLAUDE_FAILURE_REASONS.provider_error,'incomplete_response'],[CLAUDE_FAILURE_REASONS.request_rejected,'incomplete_response'],
+  ['Continuous turn did not complete','incomplete_response'],
+ ])expect(continuousFailure(Error(message)),message).toBe(expected)
+})
+it('keeps a written reply the agent marked unfinished, but not one Hadron had to stop',()=>{
+ for(const kept of [HADRON_AGENT_INCOMPLETE,HADRON_COMPLETION_UNCONFIRMED,HADRON_LEGACY_AGENT_INCOMPLETE,HADRON_NEEDS_USER_PREFIX+' It needs: a source.'])expect(continuousAgentReportedOutcome(kept)).toBe(true)
+ for(const failed of [HADRON_TIME_LIMIT,HADRON_UNUSABLE_REPLY,HADRON_AGENT_STALLED,CODEX_FAILURE_REASONS.incomplete,null,''])expect(continuousAgentReportedOutcome(failed)).toBe(false)
 })
 
 it('conservatively recognises long near-repeated pairs while allowing concise moves and new evidence',()=>{

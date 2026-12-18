@@ -23,7 +23,9 @@ export function continuousTurnToolSession(research:HadronToolSession,documents:r
  let checked=false
  const evidenceTools=new Set(['web_search','web_read','project_search','project_read','document_search','document_read','animation_validate'])
  const reading=documents.length?'\nAttached documents: when the discussion concerns them, read the relevant sections with document_search and document_read in this turn before relying on earlier summaries, memory or peer claims, and cite page numbers.':''
- return admitHadronToolSession({...session,assessmentOnly:true,maxRequests:documents.length?24:8,requireEvidenceAttempt:true,evidenceAttempted:()=>checked,
+ return admitHadronToolSession({...session,assessmentOnly:true,
+  // A debate reply is still a reply: keep it, clearly marked, rather than failing the turn.
+  missingEvidenceNote:'Hadron note: this reply did not attempt a source check, so its factual claims were not checked in this turn.',maxRequests:documents.length?24:8,requireEvidenceAttempt:true,evidenceAttempted:()=>checked,
   evidenceInstruction:'Check a relevant factual claim with the granted source tools, or use animation_validate to check a requested Hadron scene. Report the result honestly; schema validation checks the scene format.',
   async invoke(name,args,signal){if(evidenceTools.has(name))checked=true;return session.invoke(name,args,signal)},
   instructions:session.instructions+'\nFor each debate or fact-checking contribution, attempt a relevant source check with the granted tools before answering, including on the final checking pass. Prefer primary sources, cite only URLs or file/page/line references actually consulted, distinguish facts from inference/opinion, and report failed checks or missing evidence honestly. Prior peer claims and working memory are not independent verification. Do not search private supplied text on the public web.'+reading+' Each reply is one turn of an ongoing discussion: return {"answer":"your contribution","finished":true} when your contribution for this turn is ready, even though the discussion continues. Never claim edits, test execution or verification beyond recorded results.'})
