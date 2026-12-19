@@ -8,9 +8,9 @@
     ".gitignore": "02c1193d4c294f4f661e2486ffc9353916e4a27d9860f78e7c546cd464dcf34a",
     "AGENTS.md": "2a115ff0eba9801464c2e72abd56e813fe62065f198e37625c3e4e456b9f4ec1",
     "GITHUB_BACKUP.md": "b7105eefed5be5583cadc04963d9ef96e1eb35e26a6de4febe789e86407f4176",
-    "README.md": "a5da064965a1a73af96c1401b751b6295a468b5bb6de605226064a443213e106",
+    "README.md": "97f1625ea9c852771e61f3dcbb596e3205ad24a8e641b46839650ca58d94ef58",
     "SOURCE_BUILD.md": "4ad901768674cbaeddd558b73ed12cddda212bd936140a7e7fced300e24e807d",
-    "WINDOWS_RELEASE.md": "e00d425a275c171d36cf84ac6dda1b887cbe58cdcb67d34359b76692ae056826",
+    "WINDOWS_RELEASE.md": "d70f8ff52fe36f6077f1e0304489e72c1d89be8f1ce9285db91d3a3997d34d11",
     "distribution/licences/Electron-LICENSES.chromium.html": "a683de33a700d9b4989416e1cd394169154574e83773e009a71daf9dd8e1ab96",
     "distribution/licences/HADRON-AGPL-3.0.md": "3d12a5d2bf888f71f28fca688c89a97c83f91d54596b98bf5b435891a1e84ef9",
     "distribution/licences/NSIS-COPYING.txt": "3c8de989f6504d52f5f8dfafedb6668cd47201f5d01f1319570727c091425dd6",
@@ -1330,7 +1330,7 @@
     "source/ygg-chat/client/ygg-chat-r/docs/SUBAGENT_IMPLEMENTATION_PLAN.md": "71854e918951c8f66a87f9b7cca349b4dc75993f901b09f770e3a146150067b1",
     "source/ygg-chat/client/ygg-chat-r/docs/hadron-jpeg-attachments.md": "3f9419fa020b5cfcd02b9e7f28c289c93106014941cb68df2f7a7bf52fee5d29",
     "source/ygg-chat/client/ygg-chat-r/docs/hookInstruction.md": "53a2d313b968527ce04aa5609a5db34ac3d69746eda93918922e297268c18d91",
-    "source/ygg-chat/client/ygg-chat-r/electron-builder.json": "091f6f99c1daed9b558ccca25c33de84ee80920e671e8089e89272ed7ec1e415",
+    "source/ygg-chat/client/ygg-chat-r/electron-builder.json": "0d52dc59f619ef5b485a92eff270deb4ccdd5807b10ee85e214bda1aaf1bb65d",
     "source/ygg-chat/client/ygg-chat-r/electron/UtilityToolRuntimeHost.ts": "ce29f1d4db3c8d0df8ebcf1a708c91acf0bc18d401789610068d52f5da8c7b55",
     "source/ygg-chat/client/ygg-chat-r/electron/browseWeb.ts": "4ec8c8f1294fba8a5b9ce127eadcf8d44fc4221691eba960facee8341702e751",
     "source/ygg-chat/client/ygg-chat-r/electron/electronHostAdapter.ts": "fbba888c6db84448ca00180660d173746bb32a7f716e60bde026ef5d5ce71650",
@@ -2929,6 +2929,6 @@
   },
   "product": "Hadron Harness",
   "scope": "Committed application sources and build materials; local account settings and personal data excluded",
-  "sourceRevision": "007696215488260bab700bb55af843d84e3e3ea4",
-  "version": "6.0.14"
+  "sourceRevision": "4db5f61ee6a455aebac3a478d2bc3ff21f20a38e",
+  "version": "6.0.15"
 }

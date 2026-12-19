@@ -1,6 +1,6 @@
-# Hadron Harness - Release 6.0.14
+# Hadron Harness - Release 6.0.15
 
-Install **Hadron-Harness-6.0.14-win-x64.exe** on Windows x64. The installer lets you choose a location and creates a desktop shortcut. Close Hadron before upgrading. Saved chats, projects and account connections are stored in `%APPDATA%\Hadron-Harness`. The local test build uses this same profile.
+Install **Hadron-Harness-6.0.15-win-x64.exe** on Windows x64. The installer lets you choose a location and creates a desktop shortcut. Close Hadron before upgrading. Saved chats, projects and account connections are stored in `%APPDATA%\Hadron-Harness`. The local test build uses this same profile.
 
 ## Using Hadron
 
@@ -20,7 +20,12 @@ ChatGPT defaults to the official Codex browser OAuth flow. Device-code sign-in i
 
 The custom Tool library is in **Settings > Agents and tools > Tool library**. The installed library is `%APPDATA%\Hadron-Harness\hadron-tools`. Normal file-reading, editing and coding tools are built in; they do not require you to add a custom tool. New custom tools are disabled until reviewed and enabled.
 
-## New in release 6.0.14
+## New in release 6.0.15
+
+- In continuous conversations, a reply that is longer than Hadron's limit is now shortened and kept, instead of the whole turn failing as an unusable reply. Any agreement or final-check note at the end of the reply is kept intact.
+- When a turn fails because a reply could not be used, the panel now says so plainly.
+
+## Included from release 6.0.14
 
 - Continuous conversations no longer stop when an agent writes a reply but says its work is unfinished or that it needs something. The reply is kept and the conversation carries on.
 - If an agent still gives no source check after being asked once, its reply is kept with a note that its claims were not checked in that turn, instead of the turn failing.
