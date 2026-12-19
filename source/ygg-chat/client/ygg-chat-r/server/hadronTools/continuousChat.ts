@@ -1,4 +1,4 @@
-import {CONTINUOUS_MEMORY_MAX_BYTES,continuousFailure,fitContinuousMemory,MEMORY_INSTRUCTION,similarRepeatedReplies} from './continuousMemory.js'
+import {CONTINUOUS_MEMORY_MAX_BYTES,CONTINUOUS_REPLY_MAX_BYTES,continuousFailure,fitContinuousMemory,fitContinuousReply,MEMORY_INSTRUCTION,similarRepeatedReplies} from './continuousMemory.js'
 import {randomUUID} from 'node:crypto'
 import {continuousPrompt,type ContinuousPromptPacket} from './continuousPrompt.js'
 import {continuousInputContext} from './continuousInputContext.js'
@@ -203,7 +203,9 @@ export class ContinuousChatService {
      const confirmed=parsed.confirmed&&fresh
      const response=compact
       ?bounded(fitContinuousMemory(parsed.text),CONTINUOUS_MEMORY_MAX_BYTES)
-      :bounded(parsed.text+(confirmed?'\n\nConsensus reached — both agents agree on this conclusion.':finalCheck?'\n\nDiscussion paused after one final checking pass. Agreement was not confirmed; see the remaining concerns above.':''),12000)
+      :(()=>{const suffix=confirmed?'\n\nConsensus reached — both agents agree on this conclusion.':finalCheck?'\n\nDiscussion paused after one final checking pass. Agreement was not confirmed; see the remaining concerns above.':''
+       // A completed but over-long reply is kept (clearly marked) rather than failing the conversation.
+       return bounded(fitContinuousReply(parsed.text,CONTINUOUS_REPLY_MAX_BYTES-Buffer.byteLength(suffix))+suffix,CONTINUOUS_REPLY_MAX_BYTES)})()
      if(control.controller.signal.aborted)throw Error('Conversation turn stopped')
      this.db.exec('BEGIN IMMEDIATE')
      try{

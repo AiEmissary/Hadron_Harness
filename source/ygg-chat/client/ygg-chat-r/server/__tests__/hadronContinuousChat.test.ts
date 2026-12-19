@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {createRequire} from 'node:module'
 import {beforeEach,afterEach,expect,it,vi} from 'vitest'
-import {continuousAgentReportedOutcome,continuousFailure,similarRepeatedReplies} from '../hadronTools/continuousMemory.js'
+import {CONTINUOUS_REPLY_MAX_BYTES,continuousAgentReportedOutcome,continuousFailure,fitContinuousReply,similarRepeatedReplies} from '../hadronTools/continuousMemory.js'
 import {CODEX_FAILURE_REASONS} from '../auth/hadronCodexRuntime.js'
 import {CLAUDE_FAILURE_REASONS} from '../headlessServer/providers/claudeCodeRuntime.js'
 import {HADRON_AGENT_INCOMPLETE,HADRON_AGENT_STALLED,HADRON_COMPLETION_UNCONFIRMED,HADRON_LEGACY_AGENT_INCOMPLETE,HADRON_NEEDS_USER_PREFIX,HADRON_TIME_LIMIT,HADRON_UNUSABLE_REPLY} from '../../../../shared/hadronWorkOutcome.js'
@@ -413,8 +413,20 @@ it('names the real reason for Hadron and provider failures instead of the generi
   [CLAUDE_FAILURE_REASONS.usage_limit,'rate_limit'],[CLAUDE_FAILURE_REASONS.provider_unavailable,'service_unavailable'],[CLAUDE_FAILURE_REASONS.timeout,'time_limit'],
   [CLAUDE_FAILURE_REASONS.host_timeout,'time_limit'],[CLAUDE_FAILURE_REASONS.context_limit,'context_limit'],[CLAUDE_FAILURE_REASONS.invalid_format,'unusable_reply'],
   [CLAUDE_FAILURE_REASONS.format_turn_limit,'unusable_reply'],[CLAUDE_FAILURE_REASONS.provider_error,'incomplete_response'],[CLAUDE_FAILURE_REASONS.request_rejected,'incomplete_response'],
-  ['Continuous turn did not complete','incomplete_response'],
+  ['Continuous turn did not complete','incomplete_response'],['Invalid continuous conversation text','unusable_reply'],
  ])expect(continuousFailure(Error(message)),message).toBe(expected)
+})
+it('shortens an over-long completed reply to the saved limit instead of failing the turn',()=>{
+ const short='A short reply.'
+ expect(fitContinuousReply(short)).toBe(short)
+ const long='Opening plan. '+'é detail '.repeat(3000)+' Closing next steps.'
+ const fitted=fitContinuousReply(long)
+ expect(Buffer.byteLength(fitted)).toBeLessThanOrEqual(CONTINUOUS_REPLY_MAX_BYTES)
+ expect(fitted.startsWith('Opening plan.')).toBe(true)
+ expect(fitted.endsWith('Closing next steps.')).toBe(true)
+ expect(fitted).toContain('[Part of this reply was omitted')
+ expect(fitted).not.toContain('�')
+ expect(Buffer.byteLength(fitContinuousReply(long,CONTINUOUS_REPLY_MAX_BYTES-200))).toBeLessThanOrEqual(CONTINUOUS_REPLY_MAX_BYTES-200)
 })
 it('keeps a written reply the agent marked unfinished, but not one Hadron had to stop',()=>{
  for(const kept of [HADRON_AGENT_INCOMPLETE,HADRON_COMPLETION_UNCONFIRMED,HADRON_LEGACY_AGENT_INCOMPLETE,HADRON_NEEDS_USER_PREFIX+' It needs: a source.'])expect(continuousAgentReportedOutcome(kept)).toBe(true)
