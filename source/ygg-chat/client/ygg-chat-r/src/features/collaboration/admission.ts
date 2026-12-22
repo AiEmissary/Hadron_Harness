@@ -24,6 +24,31 @@ export function browserAdmissionStore(conversationId: string, namespace = 'colla
     clear() { localStorage.removeItem(key) },
   }
 }
+/** Clear only the reference for the confirmed ended session. A newer admission must keep its fence. */
+export function clearEndedAdmission(store:AdmissionStore,status:ProposalSessionStatus):boolean{
+ const saved=store.read()
+ if(!saved||saved.sessionId!==status.sessionId||saved.conversationId!==status.conversationId||
+  !['completed','cancelled','failed','interrupted'].includes(status.status))return false
+ store.clear();return true
+}
+
+/** A stale marker can survive closing the viewer while the server finishes. Check it before consuming a new draft. */
+export function checkSavedAdmission(client:Pick<Client,'status'>,store:AdmissionStore):Promise<void>|undefined{
+ const saved=store.read();if(!saved)return
+ return (async()=>{
+  let status:ProposalSessionStatus
+  const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined
+  try{
+   status=await Promise.race([client.status(saved.sessionId,controller.signal),new Promise<never>((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('Status check timed out'))},5000)})])
+  }catch{throw Error('Hadron could not check the saved Work together task. Your draft is still here. Try again once the connection is available.')}
+  finally{clearTimeout(timer)}
+  if(status.sessionId!==saved.sessionId||status.conversationId!==saved.conversationId)throw Error('The saved Work together task could not be matched to this chat. Your draft is still here.')
+  if(!['completed','cancelled','failed','interrupted'].includes(status.status))throw Error('The saved Work together task is still active. Reopen this chat to check its progress before sending again.')
+  clearEndedAdmission(store,status)
+  if(store.read())throw Error('Another Work together task has been saved. Check its progress before sending again.')
+ })()
+}
+
 export const emptyAdmission = (): AdmissionState => ({ phase: 'ready', sessionId: null, status: null, error: null })
 
 /** A POST is sent once. An uncertain reply can only be recovered with GET, never another POST. */

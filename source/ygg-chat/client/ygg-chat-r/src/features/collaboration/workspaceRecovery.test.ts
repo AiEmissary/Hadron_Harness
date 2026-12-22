@@ -1,6 +1,8 @@
 import {afterEach,expect,it,vi} from 'vitest'
 import {WorkspaceSession} from './workspaceSession'
 import {observeWorkspaceJob} from './workspaceRecovery'
+import {browserAdmissionStore,checkSavedAdmission} from './admission'
+import type {ProposalSessionStatus} from '../../../../../shared/collaboration'
 import {blankWorkspaceChat} from './unifiedWorkspace'
 import {createIndependentJobClient,IndependentJobMissing} from './independentClient'
 import {hostedChatModels} from '../../../../../shared/hadronProviders'
@@ -66,13 +68,45 @@ it('detaches while a recovery read is pending without stopping work or modifying
 })
 
 it('recovers the failed review explanation and completed peer work without another model request',async()=>{
- const f=fixture('shared')
+ const f=fixture('shared'),store=browserAdmissionStore('chat','unified:chat')
+ store.write({schemaVersion:1,sessionId:'native',conversationId:'chat'})
  f.deps.shared.status=vi.fn(async()=>({schemaVersion:1,sessionId:'native',conversationId:'chat',status:'failed',revision:2,phase:'independent_proposals',participants:[{id:'a',provider:'openaichatgpt',modelName:'model',status:'completed',runId:'run-a',streamId:null},{id:'b',provider:'claudecode',modelName:'sonnet',status:'completed',runId:'run-b',streamId:null}],artifacts:[],error:'Agent A (ChatGPT) could not complete its review.',collaboration:{phase:'reviews',maxRequests:5,stages:[{id:'review_b',participantId:'b',modelName:'sonnet',status:'completed',text:'B checked the implementation.',verified:false}]}}))
  f.deps.shared.transcript=vi.fn(async()=>({text:'Saved implementation report'}))
  observeWorkspaceJob(f.session,'chat',f.deps);await wait(()=>f.chat().jobState==='idle')
  expect(f.chat().messages.at(-1)?.text).toContain('could not complete its review')
  expect(f.chat().messages.at(-1)?.text).toContain('B checked the implementation')
  expect(f.chat().messages.at(-1)?.state).toBe('failed')
+ expect(store.read()).toBeNull()
  expect(f.chat().draft).toBe('My next unsent question')
  expect(f.dispatch).not.toHaveBeenCalled()
+})
+
+function savedSharedFixture(status:ProposalSessionStatus['status']='failed'){
+ const items=new Map<string,string>();vi.stubGlobal('localStorage',{getItem:(key:string)=>items.get(key)??null,setItem:(key:string,value:string)=>items.set(key,value),removeItem:(key:string)=>items.delete(key)})
+ const chat=blankWorkspaceChat('project','chat');chat.workType='together';chat.models={a:{provider:'openaichatgpt',modelName:'a'},b:{provider:'claudecode',modelName:'b'}};chat.draft='Continue';chat.nativeWorkspaceId='native-workspace'
+ const store=browserAdmissionStore('native-workspace','unified:chat');store.write({schemaVersion:1,sessionId:'old-session',conversationId:'native-workspace'})
+ const client={status:vi.fn(async()=>({sessionId:'old-session',conversationId:'native-workspace',status} as ProposalSessionStatus))}
+ let index=0
+ const create=vi.fn((_request,changed)=>{expect(store.read()).toBeNull();return {start:async()=>changed({text:'New answer',state:'completed'}),stop:async()=>{},recover:async()=>{},dispose:()=>{}}})
+ const session=new WorkspaceSession('project','chat',{create},()=>`id-${++index}`,chat,undefined,()=>checkSavedAdmission(client,store));sessions.push(session)
+ return {store,client,create,session,chat:()=>session.getSnapshot().state.chats.chat}
+}
+it('a stale terminal shared admission is verified and cleared before a new explicit Continue consumes its draft',async()=>{
+ const f=savedSharedFixture();await f.session.send()
+ expect(f.client.status).toHaveBeenCalledWith('old-session',expect.any(AbortSignal));expect(f.create).toHaveBeenCalledTimes(1);expect(f.store.read()).toBeNull()
+ expect(f.chat().messages.map(message=>message.text)).toEqual(['Continue','New answer'])
+})
+it.each(['running','missing','mismatch'] as const)('keeps the draft and shared admission when the saved task is %s',async reason=>{
+ const f=savedSharedFixture(reason==='running'?'running':'failed')
+ if(reason==='missing')f.client.status.mockRejectedValueOnce(Error('Offline'))
+ if(reason==='mismatch')f.client.status.mockResolvedValueOnce({sessionId:'other',conversationId:'native-workspace',status:'failed'} as ProposalSessionStatus)
+ await f.session.send()
+ expect(f.create).not.toHaveBeenCalled();expect(f.chat().draft).toBe('Continue');expect(f.store.read()?.sessionId).toBe('old-session')
+})
+it('does not remove a newer shared admission or submit another message while checking the old task',async()=>{
+ const f=savedSharedFixture();let resolve!:(status:ProposalSessionStatus)=>void
+ f.client.status.mockImplementationOnce(()=>new Promise(done=>{resolve=done}))
+ const send=f.session.send();await f.session.send();expect(f.client.status).toHaveBeenCalledTimes(1)
+ f.store.write({schemaVersion:1,sessionId:'newer',conversationId:'native-workspace'});resolve({sessionId:'old-session',conversationId:'native-workspace',status:'failed'} as ProposalSessionStatus);await send
+ expect(f.store.read()?.sessionId).toBe('newer');expect(f.create).not.toHaveBeenCalled();expect(f.chat().draft).toBe('Continue')
 })

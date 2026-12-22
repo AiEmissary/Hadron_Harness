@@ -8,7 +8,7 @@ import {individualWorkspaceTransport} from './workspaceIndependentTransport'
 import {sharedWorkspaceTransport} from './workspaceSharedTransport'
 import {continuousWorkspaceTransport} from './workspaceContinuousTransport'
 import {browserJobStore} from './independentJobController'
-import {browserAdmissionStore} from './admission'
+import {browserAdmissionStore,checkSavedAdmission} from './admission'
 import {observeWorkspaceJob} from './workspaceRecovery'
 import type {WorkspaceChat} from './unifiedWorkspace'
 import type {WorkspaceRunTransport,WorkspaceRunRequest} from './workspaceRunner'
@@ -80,13 +80,13 @@ export class DesktopWorkspaceRuntime {
    const instructions=[...new Set([project?.system_prompt,project?.context,metadata.system_prompt,metadata.conversation_context].filter(Boolean))].join('\n\n')||undefined
    if(visit!==this.latestOpen)return null
    if(cached.instructions!==instructions)this.session.dispatch({type:'instructions',chatId:id,text:instructions})
-   this.session.dispatch({type:'select-chat',id});await this.restoreFolder(id);return this.session
+   this.session.dispatch({type:'select-chat',id});void this.restoreSavedAdmission(id);await this.restoreFolder(id);return this.session
   }
   const loaded=await this.load(id)
   if(visit!==this.latestOpen)return null
   if(!this.session){
    const transport=this.transport()
-   this.session=new WorkspaceSession(this.projectId,id,transport,undefined,loaded.primary,workspaceModelPreferences(this.owner))
+   this.session=new WorkspaceSession(this.projectId,id,transport,undefined,loaded.primary,workspaceModelPreferences(this.owner),chat=>this.checkSharedAdmission(chat))
    for(const related of loaded.related)this.session.open(related)
    this.session.dispatch({type:'select-chat',id})
    this.persistence=new WorkspacePersistence(this.session,this.native.workspaceArchive,loaded.archived)
@@ -111,8 +111,16 @@ export class DesktopWorkspaceRuntime {
   for(const chat of Object.values(this.session.getSnapshot().state.chats))if(chat.jobState!=='idle'&&chat.nativeJob&&!this.observed.has(chat.id)){
    this.observed.add(chat.id);observeWorkspaceJob(this.session,chat.id,{independent:this.independent,shared:this.shared,continuous:this.native.continuousChat,project:this.native.projectDraft})
   }
+  void this.restoreSavedAdmission(id)
   await this.restoreFolder(id)
   return this.session
+ }
+ private checkSharedAdmission(chat:WorkspaceChat){
+  if(chat.workType==='together'&&chat.jobState==='idle')return checkSavedAdmission(this.shared,browserAdmissionStore(chat.nativeWorkspaceId??chat.id,`unified:${chat.id}`))
+ }
+ private async restoreSavedAdmission(id:string){
+  const chat=this.session.getSnapshot().state.chats[id]
+  if(chat)try{await this.checkSharedAdmission(chat)}catch{/* A pending or unavailable admission stays fenced and is rechecked on Send. */}
  }
  private async restoreFolder(id:string){
   const chat=this.session.getSnapshot().state.chats[id]

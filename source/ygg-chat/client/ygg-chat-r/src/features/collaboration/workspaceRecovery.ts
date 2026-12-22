@@ -6,6 +6,7 @@ import {workspaceSharedFailureText,workspaceSavedProposals} from './workspaceSha
 import {workspaceActivity,sharedWorkspaceActivity} from './workspaceActivity'
 import {IndependentJobController,browserJobStore,jobTerminal} from './independentJobController'
 import {CollaborationSupervisor} from './supervisor'
+import {browserAdmissionStore,clearEndedAdmission} from './admission'
 import {projectHistoryChat,workspaceReplyState} from './workspaceHistory'
 import type {WorkspaceSession} from './workspaceSession'
 import type {createIndependentJobClient} from './independentClient'
@@ -60,6 +61,10 @@ export function observeWorkspaceJob(session:WorkspaceSession,chatId:string,deps:
     await controller.recover()
    }else if(reference.kind==='shared'){
     if(!controller){
+     const store=browserAdmissionStore(workspace,`unified:${chatId}`)
+     const clearSaved=(status:import('../../../../../shared/collaboration').ProposalSessionStatus)=>{
+      try{clearEndedAdmission(store,status)}catch{error('The shared task ended, but Hadron could not clear its saved-task marker. Your work is saved.')}
+     }
      const supervisor=new CollaborationSupervisor(deps.shared,view=>{
       if(disposed)return
       sharedNeedsReconnect=!!view.error
@@ -74,11 +79,11 @@ export function observeWorkspaceJob(session:WorkspaceSession,chatId:string,deps:
        void workspaceSavedProposals(status,deps.shared.transcript,{a:view.panes.a.text,b:view.panes.b.text}).then(saved=>{
         if(disposed)return
         reply(workspaceSharedFailureText(status,saved||partial),status.status==='completed'?'failed':workspaceReplyState(status.status),{kind:'shared',id,nodeId:id},activity)
-        error(status.error??'The combined answer did not finish.');settle(true)
+        error(status.error??'The combined answer did not finish.');clearSaved(status);settle(true)
        });return
       }
       if(final?.text||partial||ended||activity.length)reply(final?.text||partial||'This collaboration ended before an answer was saved.',ended?(status.status==='completed'&&!final?.text?'failed':workspaceReplyState(status.status)):'running',{kind:'shared',id,nodeId:final?.id??id},activity)
-      error(view.error??status.error??null);settle(ended)
+      error(view.error??status.error??null);if(ended)clearSaved(status);settle(ended)
      },deps.pollMs)
      supervisor.watch(id)
      controller={dispose:()=>supervisor.dispose(),stop:()=>supervisor.stop(),recover:async()=>{if(sharedNeedsReconnect)supervisor.watch(id)}}
