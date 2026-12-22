@@ -24,7 +24,7 @@ export function createCollaborationClient(getCapability: () => Promise<string>) 
       !Number.isSafeInteger(status.revision) || status.revision < 0 ||
       !Number.isSafeInteger(status.limits?.deadlineMs) || status.limits.deadlineMs < 1 || status.limits.maxRequestsPerParticipant !== 1 ||
       !Array.isArray(status.participants) || status.participants.length !== 2 ||
-      status.participants.some((p: any) => !['a', 'b'].includes(p.id) || !['openaichatgpt','claudecode'].includes(p.provider) || typeof p.modelName !== 'string') ||
+      status.participants.some((p: any) => !['a', 'b'].includes(p.id) || !['openaichatgpt','claudecode'].includes(p.provider) || typeof p.modelName !== 'string' || (p.savedText !== undefined && (typeof p.savedText !== 'string' || p.savedText.length > 1_000_000))) ||
       new Set(status.participants.map((p: any) => p.id)).size !== 2 ||
       !Array.isArray(status.artifacts) || status.artifacts.some((artifact: any) => artifact.kind !== 'proposal' || artifact.verified !== false ||
         !['runId', 'lineageId', 'messageId', 'participantId'].every(key => typeof artifact[key] === 'string'))) {

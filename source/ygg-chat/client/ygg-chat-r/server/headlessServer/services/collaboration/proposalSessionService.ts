@@ -11,7 +11,7 @@ import { ProposalSpike } from './proposalSpike.js'
 import { proposalHash, publishProposalCheckpoints, type ProposalCheckpoint } from './proposalCheckpoints.js'
 import type { AgentJobJournal } from './agentJobJournal.js'
 import { freezeSharedContinuation, readProposalConfig } from './sharedContinuation.js'
-import { CollaborationReview } from './collaborationReview.js'
+import { CollaborationReview, CollaborationWorkflowError } from './collaborationReview.js'
 import {withHadronToolDeadline,withHadronAssessment} from '../../../hadronTools/types.js'
 import {hadronTimeFailure} from './timeFailure.js'
 import {hadronAgentOutcomeFailure,hadronOutcomeNeedsUser,HADRON_READ_ONLY_UNFINISHED,HADRON_LEGACY_AGENT_INCOMPLETE} from '../../../../../../shared/hadronWorkOutcome.js'
@@ -170,6 +170,13 @@ export class ProposalSessionService {
     const deadlineFailure = workflow?.error === 'Collaboration deadline exceeded'
       ? `Work together reached Hadron’s time limit during ${workflow.phase === 'reviews' ? 'review' : workflow.phase === 'synthesis' ? 'the combined answer' : input.projectMode === 'agent' ? 'implementation' : 'the initial replies'}. Available work is saved.`
       : row.error === 'Proposal deadline exceeded' ? 'Work together reached Hadron’s task time limit. Available work is saved.' : undefined
+    const overallStatus = workflow?.status ?? row.status
+    const showSaved = ['failed', 'cancelled', 'interrupted'].includes(overallStatus) ||
+      (overallStatus === 'completed' && !!workflow && !this.deps.sessions.workflowRuns(sessionId, ownerId).some(stage => stage.stage_id === 'final' && stage.run_id && this.deps.runs.getRunById(stage.run_id)?.final_response?.trim()))
+    const legacyLongProposal = workflow?.status === 'failed' && workflow.phase === 'proposals' && row.status === 'completed' &&
+      workflow.error === 'Collaboration stopped before a complete combined answer; saved proposals and reviews remain available' &&
+      participants.some(participant => participant.run_id && (this.deps.runs.getRunById(participant.run_id)?.final_response?.length ?? 0) > 8_000)
+    const legacyFailure = legacyLongProposal ? 'Both agents finished their initial replies. Hadron’s former 8,000-character proposal limit prevented cross-review from starting. No combined answer was produced. Both replies are saved.' : undefined
     return { schemaVersion: 1, sessionId, conversationId: row.conversation_id,
       ...(input.parentSessionId ? { parentSessionId: input.parentSessionId } : {}),
       phase: 'independent_proposals', status: workflow?.status ?? row.status, revision: row.revision + (workflow?.revision ?? 0),
@@ -177,11 +184,14 @@ export class ProposalSessionService {
       participants: input.participants.map(selection => {
         const participant = participants.find(p => p.participant_id === selection.id)!
         const run = participant.run_id ? this.deps.runs.getRunById(participant.run_id) : null
+        const saved = showSaved && run ? run.final_response ?? this.deps.runs.getMessages(run.id)
+          .filter(message => message.role === 'assistant').map(message => message.content ?? '').join('\n\n') : ''
         return { ...selection, status: run?.status ?? participant.status,
-          runId: participant.run_id, streamId: participant.stream_id }
+          runId: participant.run_id, streamId: participant.stream_id,
+          ...(showSaved ? { savedText: saved.length > 1_000_000 ? saved.slice(0, 999_900) + '\n[Reply excerpt. See the agent job log for saved work.]' : saved } : {}) }
       }),
       artifacts: (JSON.parse(row.checkpoints_json ?? '[]') as ProposalCheckpoint[]).map(checkpoint =>
-        ({ ...checkpoint, kind: 'proposal', verified: false })), error: researchFailure?`Agent ${researchFailure.participant_id.toUpperCase()} reached Hadron’s research limit before returning a final answer. The collaboration stopped before review. Saved folder activity and job logs remain available; this is not a sign-in or folder-permission error.`:participantFailure??deadlineFailure??workflow?.error??row.error,
+        ({ ...checkpoint, kind: 'proposal', verified: false })), error: researchFailure?`Agent ${researchFailure.participant_id.toUpperCase()} reached Hadron’s research limit before returning a final answer. The collaboration stopped before review. Saved folder activity and job logs remain available; this is not a sign-in or folder-permission error.`:participantFailure??deadlineFailure??legacyFailure??workflow?.error??row.error,
       ...(workflow ? { collaboration: { phase: workflow.phase === 'reviews' && this.deps.sessions.workflowRuns(sessionId, ownerId).some(stage => stage.stage_id === 'verification' && stage.run_id) ? 'verification' as const : workflow.phase, maxRequests: input.workflow === 'review_verify_and_synthesis' ? 13 as const : 5 as const,
         researchLimited:[...participants.map(item=>item.run_id),...this.deps.sessions.workflowRuns(sessionId,ownerId).map(item=>item.run_id)].some(id=>id&&this.deps.runs.getRunById(id)?.final_response?.startsWith('### Partial research — limit reached')),
         ...(input.projectGrantId?{folderAccess:true,folderActivity:(this.deps.projectActivity?.(ownerId,input)??[]).slice(-200)}:{}),
@@ -263,6 +273,7 @@ export class ProposalSessionService {
     let deadlineAt: number
     let timer: ReturnType<typeof setTimeout> | undefined
     let timedOut = false
+    let workflowFailure: string | undefined
     const checkDeadline = () => {
       if (Date.now() >= deadlineAt) {
         timedOut = true
@@ -312,6 +323,9 @@ export class ProposalSessionService {
         await review.run()
       }
       return checkpoints
+    }).catch(error => {
+      if (error instanceof CollaborationWorkflowError) workflowFailure = error.message
+      throw error
     }).finally(async () => {
       clearTimeout(timer)
       if (journalTimer) clearInterval(journalTimer)
@@ -330,7 +344,7 @@ export class ProposalSessionService {
       const workflow = this.deps.sessions.workflow(input.sessionId, ownerId)
       if (workflow && ['running', 'stopping'].includes(workflow.status)) {
         this.deps.sessions.updateWorkflow(input.sessionId, ownerId, workflow.status === 'stopping' ? 'cancelled' : 'failed', workflow.phase,
-          timedOut ? 'Collaboration deadline exceeded' : 'Collaboration stopped before a complete combined answer; saved proposals and reviews remain available')
+          timedOut ? 'Collaboration deadline exceeded' : workflow.status === 'stopping' ? 'Work together was stopped. Saved agent replies remain available.' : workflowFailure ?? `Work together stopped ${workflow.phase === 'proposals' ? 'before cross-review' : workflow.phase === 'reviews' ? 'during review' : 'while combining answers'}. No complete combined answer was produced. Saved agent replies remain available.`)
       }
       this.active.delete(input.sessionId)
       this.refreshJournals(ownerId, input.sessionId)

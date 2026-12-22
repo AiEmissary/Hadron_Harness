@@ -34,7 +34,7 @@ export interface ProposalSessionStatus {
   revision: number
   limits: { deadlineMs: number; maxRequestsPerParticipant: 1 }
   participants: Array<{ id: string; provider: HadronProvider; modelName: string;
-    status: string; runId: string | null; streamId: string | null }>
+    status: string; runId: string | null; streamId: string | null; savedText?: string }>
   artifacts: Array<{ kind: 'proposal'; verified: false; participantId: string;
     runId: string; lineageId: string; messageId: string }>
   error: string | null

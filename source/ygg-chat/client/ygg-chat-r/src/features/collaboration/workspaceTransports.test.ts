@@ -77,6 +77,25 @@ it('keeps available replies visible when a shared task fails before synthesis',a
  expect(f.events.at(-1)?.text).toContain('Saved a');expect(f.events.at(-1)?.text).toContain('Saved b')
  expect(f.client.start).toHaveBeenCalledTimes(1)
 })
+it('settles a failed workflow immediately from saved status even if transcript retrieval is unavailable',async()=>{
+ const f=sharedFixture(),failed=sharedStatus('failed')
+ failed.error='Work together stopped before cross-review. Saved agent replies remain available.'
+ failed.participants=failed.participants.map(participant=>({...participant,savedText:'Saved '+participant.id}))
+ failed.collaboration!.phase='proposals';failed.collaboration!.stages=[]
+ f.client.status.mockResolvedValue(failed);f.client.transcript.mockImplementation(()=>new Promise(()=>{}))
+ await f.make().start();await wait(()=>f.events.some(event=>event.state==='failed'))
+ expect(f.events.at(-1)?.text).toContain('before cross-review');expect(f.events.at(-1)?.text).toContain('Saved a');expect(f.events.at(-1)?.text).toContain('Saved b')
+ expect(f.client.transcript).not.toHaveBeenCalled();expect(f.saved()).toBeNull()
+})
+it('labels any saved synthesis draft as unfinished when the native task failed',async()=>{
+ const f=sharedFixture(),failed=sharedStatus('failed')
+ failed.error='Work together stopped while combining answers.'
+ failed.participants=failed.participants.map(participant=>({...participant,savedText:'Saved '+participant.id}))
+ failed.collaboration!.phase='synthesis';failed.collaboration!.stages[0].status='error'
+ f.client.status.mockResolvedValue(failed)
+ await f.make().start();await wait(()=>f.events.some(event=>event.state==='failed'))
+ expect(f.events.at(-1)?.text).toContain('Combined-answer draft (unfinished)');expect(f.events.at(-1)?.text).toContain(failed.error)
+})
 it('shows the saved failure explanation in the reply when neither participant produced text',async()=>{
  const f=sharedFixture(),failed=sharedStatus('failed');failed.collaboration!.stages=[]
  failed.error='Agent B (Claude) needs you to reconnect Claude. Agent A was stopped when the shared task failed.'

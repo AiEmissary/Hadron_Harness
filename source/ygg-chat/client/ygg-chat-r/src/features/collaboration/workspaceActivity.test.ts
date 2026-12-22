@@ -11,3 +11,8 @@ it('describes a successful joint reply without asserting that an entire project 
  const result=sharedWorkspaceActivity({status:'completed',participants:[],collaboration:{phase:'finished',maxRequests:5,stages:[]}} as unknown as ProposalSessionStatus)
  expect(result[0]).toEqual({label:'Joint reply finished',state:'Reply finished'})
 })
+
+it('shows a stopped collaboration even when both initial replies finished',()=>{
+ const result=sharedWorkspaceActivity({status:'failed',participants:[{id:'a',status:'completed'},{id:'b',status:'completed'}],collaboration:{phase:'proposals',maxRequests:5,stages:[]}} as unknown as ProposalSessionStatus)
+ expect(result[0]).toEqual({label:'Collaboration stopped before cross-review',state:'Not finished'})
+})

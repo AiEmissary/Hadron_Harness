@@ -2,7 +2,7 @@ import {workspaceRunFailureText} from './workspaceRunner'
 import {continuousReasonText} from './continuousReasons'
 import {continuationFailure} from '../../../../../shared/workspaceContinuation'
 import {IndependentJobMissing} from './independentClient'
-import {workspaceSharedFailureText} from './workspaceSharedFailure'
+import {workspaceSharedFailureText,workspaceSavedProposals} from './workspaceSharedFailure'
 import {workspaceActivity,sharedWorkspaceActivity} from './workspaceActivity'
 import {IndependentJobController,browserJobStore,jobTerminal} from './independentJobController'
 import {CollaborationSupervisor} from './supervisor'
@@ -63,18 +63,18 @@ export function observeWorkspaceJob(session:WorkspaceSession,chatId:string,deps:
      const supervisor=new CollaborationSupervisor(deps.shared,view=>{
       if(disposed)return
       sharedNeedsReconnect=!!view.error
+      if(view.error){error(view.error);session.dispatch({type:'job',chatId,id:uiJob,state:'unknown'});return}
       if(!view.status)return
       const status=view.status,final=status.collaboration?.stages.find(stage=>stage.id==='final'),ended=jobTerminal(status.status)
       const activity=sharedWorkspaceActivity(status)
       const partial=(['a','b'] as const).flatMap(agent=>view.panes[agent].text?[`Agent ${agent.toUpperCase()}\n${view.panes[agent].text}`]:[]).join('\n\n')
-      if(ended&&!final?.text){
+      if(ended&&(status.status!=='completed'||final?.status!=='completed'||!final.text)){
        if(finishingShared)return
        finishingShared=true
-       void Promise.allSettled(status.participants.filter(participant=>participant.runId).map(async participant=>({agent:participant.id,text:(await deps.shared.transcript(id,participant.id)).text}))).then(results=>{
+       void workspaceSavedProposals(status,deps.shared.transcript,{a:view.panes.a.text,b:view.panes.b.text}).then(saved=>{
         if(disposed)return
-        const saved=results.flatMap(result=>result.status==='fulfilled'&&result.value.text?[`Agent ${result.value.agent.toUpperCase()}\n${result.value.text}`]:[]).join('\n\n')
         reply(workspaceSharedFailureText(status,saved||partial),status.status==='completed'?'failed':workspaceReplyState(status.status),{kind:'shared',id,nodeId:id},activity)
-        error(status.error??null);settle(true)
+        error(status.error??'The combined answer did not finish.');settle(true)
        });return
       }
       if(final?.text||partial||ended||activity.length)reply(final?.text||partial||'This collaboration ended before an answer was saved.',ended?(status.status==='completed'&&!final?.text?'failed':workspaceReplyState(status.status)):'running',{kind:'shared',id,nodeId:final?.id??id},activity)

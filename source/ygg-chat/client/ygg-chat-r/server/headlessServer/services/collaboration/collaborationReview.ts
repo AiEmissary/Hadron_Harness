@@ -6,6 +6,40 @@ import { buildHadronWorkerPrompt } from './hadronWorkerPrompt.js'
 import {withProjectVerification} from '../../../hadronTools/projectVerification.js'
 import {withHadronToolDeadline,withHadronAssessment} from '../../../hadronTools/types.js'
 
+const MAX_PACKET_BYTES = 160_000
+
+export class CollaborationWorkflowError extends Error {}
+
+type PacketText = { text: string; truncated?: boolean }
+type WorkflowPacket = { proposals: readonly PacketText[]; reviews?: readonly PacketText[]; verification?: PacketText; [key: string]: unknown }
+
+/** Keep full, committed replies whenever they fit. Only packets are shortened; the saved runs are untouched. */
+function boundedPacket(packet: WorkflowPacket): string {
+  const serialize = (value: WorkflowPacket) => JSON.stringify(value)
+  const full = serialize(packet)
+  if (Buffer.byteLength(full, 'utf8') <= MAX_PACKET_BYTES) return full
+  const excerpt = (part: PacketText, limit: number): PacketText => {
+    if (part.text.length <= limit) return part
+    const head = Math.ceil(limit / 2), tail = Math.floor(limit / 2)
+    return { ...part, text: part.text.slice(0, head) + '\n[Middle of saved reply omitted to fit collaboration context.]\n' + (tail ? part.text.slice(-tail) : ''), truncated: true }
+  }
+  const withLimit = (limit: number) => serialize({ ...packet,
+    proposals: packet.proposals.map(part => excerpt(part, limit)),
+    ...(packet.reviews ? { reviews: packet.reviews.map(part => excerpt(part, limit)) } : {}),
+    ...(packet.verification ? { verification: excerpt(packet.verification, limit) } : {}),
+  })
+  let lower = 0, upper = Math.max(...packet.proposals.map(part => part.text.length), ...(packet.reviews ?? []).map(part => part.text.length), packet.verification?.text.length ?? 0)
+  let best = withLimit(lower)
+  if (Buffer.byteLength(best, 'utf8') > MAX_PACKET_BYTES) throw new CollaborationWorkflowError('Hadron could not fit the task and its context into the review stage. Saved agent replies remain available. Start a new Work together task with shorter context.')
+  while (lower < upper) {
+    const middle = Math.ceil((lower + upper) / 2), candidate = withLimit(middle)
+    if (Buffer.byteLength(candidate, 'utf8') <= MAX_PACKET_BYTES) {
+      lower = middle; best = candidate
+    } else upper = middle - 1
+  }
+  return best
+}
+
 /** One review round, optional tool verification and one synthesis, with durable stage bindings.
  * No retries, automatic resumption or direct peer messaging. Synthesis uses the recorded evidence. */
 export class CollaborationReview {
@@ -30,13 +64,12 @@ export class CollaborationReview {
     if (detail?.status !== 'active' || !detail.pathMessageIds.includes(this.input.anchorMessageId)) throw new Error('Source unavailable')
   }
 
-  private async attempt(stage: string, role: 'review' | 'verification' | 'synthesis', packet: unknown): Promise<{ authorId: string; runId: string; text: string; verified: false }> {
+  private async attempt(stage: string, role: 'review' | 'verification' | 'synthesis', packet: WorkflowPacket): Promise<{ authorId: string; runId: string; text: string; verified: false }> {
     this.check()
     const selection = this.deps.sessions.workflowRuns(this.input.sessionId, this.owner).find(row => row.stage_id === stage)!
     const provider=this.input.participants.find(item=>item.id===selection.participant_id)?.provider
     if (!provider || !admittedHadronModel(this.deps,provider,selection.model_name)) throw new Error('Model is not admitted')
-    const prompt = JSON.stringify(packet)
-    if (Buffer.byteLength(prompt, 'utf8') > 160_000) throw new Error('Collaboration packet too large')
+    const prompt = boundedPacket(packet)
     let toolSession = role === 'verification' ? this.deps.verificationSession!(this.owner, this.input, (tool, result) => {
       this.check(); this.deps.sessions.recordVerificationEvidence(this.input.sessionId, this.owner, tool, result)
     }, () => this.check(), () => { this.check(); this.deps.sessions.recordVerificationAttempt(this.input.sessionId, this.owner) }) : undefined
@@ -67,8 +100,11 @@ export class CollaborationReview {
     if (!terminal || terminal.id !== child.runId || terminal.status !== 'completed' || !run || run.status !== 'completed' ||
       run.conversation_id !== this.input.conversationId || run.parent_message_id !== this.input.anchorMessageId ||
       run.model_name !== selection.model_name || run.provider !== provider || run.prompt !== prompt ||
-      !run.final_response?.trim() || run.final_response.length > (role === 'synthesis' ? 32_000 : 8_000)) {
-      throw new Error('Collaboration stage did not produce a bounded complete answer')
+      !run.final_response?.trim()) {
+      throw new Error('Collaboration stage did not produce a complete answer')
+    }
+    if (role === 'synthesis' && run.final_response.length > 32_000) {
+      throw new CollaborationWorkflowError('The combined answer exceeded Hadron’s 32,000-character display limit. The saved work remains available in the agent job logs.')
     }
     this.checkpoint()
     return { authorId: selection.participant_id, runId: run.id, text: run.final_response, verified: false }
@@ -77,20 +113,12 @@ export class CollaborationReview {
   async run(): Promise<void> {
     try {
       this.check()
-      const packets = this.input.participants.map(participant => {
-        const packet = buildCommittedReviewPacket(this.deps, this.owner, this.input.sessionId, participant.id)
-        // The prepared helper exposes excerpts. Execution requires the full bounded originals.
-        const proposals = packet.proposals.map(proposal => {
-          const text = this.deps.runs.getRunById(proposal.runId)!.final_response!
-          if (text.length > 8_000) throw new Error('Proposal too large for full review')
-          return { ...proposal, text, truncated: false }
-        })
-        return { ...packet, proposals }
-      })
+      const packets = this.input.participants.map(participant =>
+        buildCommittedReviewPacket(this.deps, this.owner, this.input.sessionId, participant.id, true))
       this.deps.sessions.updateWorkflow(this.input.sessionId, this.owner, 'running', 'reviews')
       this.checkpoint()
       // All stage promises settle before cleanup; a failed peer immediately closes admission.
-      const attempts = packets.map((packet, index) => this.attempt(index === 0 ? 'review_a' : 'review_b', 'review', packet)
+      const attempts = packets.map((packet, index) => this.attempt(index === 0 ? 'review_a' : 'review_b', 'review', { ...packet })
         .catch(error => { this.stop(); throw error }))
       const settled = await Promise.allSettled(attempts)
       const failure = settled.find(result => result.status === 'rejected')

@@ -38,7 +38,7 @@ function replyEnding(message:WorkspaceMessage,detail?:string,visualFailed=false)
  if(startsWith(HADRON_JOB_TIME_LIMIT)||startsWith(HADRON_TIME_LIMIT))return {label:'Time limit reached',canContinue:true}
  if(startsWith(HADRON_COMPLETION_UNCONFIRMED))return {label:'Completion unconfirmed'}
  if(startsWith('Partly done')||startsWith(HADRON_LEGACY_AGENT_INCOMPLETE))return {label:'Work still pending',canContinue:true}
- return {label:'Reply ended early'}
+ return {label:message.origin?.kind==='shared'?'Collaboration ended early':'Reply ended early'}
 }
 /** One transcript/composer/tree surface for all work types and permissions. */
 export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){

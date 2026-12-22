@@ -7,7 +7,7 @@ import type {createCollaborationClient} from './client'
 import type {WorkspaceRunRequest,WorkspaceRunTransport} from './workspaceRunner'
 import {workspaceReplyState} from './workspaceHistory'
 import {workspaceHandoverContext,workspaceHistorySize} from './workspaceContext'
-import {workspaceSharedFailureText} from './workspaceSharedFailure'
+import {workspaceSharedFailureText,workspaceSavedProposals} from './workspaceSharedFailure'
 
 type Client=Pick<ReturnType<typeof createCollaborationClient>,'prepareTask'|'preflight'|'start'|'status'|'stream'|'stop'|'transcript'>
 
@@ -32,19 +32,20 @@ export function sharedWorkspaceTransport(deps:{client:Client;workspaceId:string;
   const releaseAgent=()=>{if(agentId)void deps.releaseAgent?.(agentId)}
   const admission=new CollaborationAdmission(deps.client,view=>{admitted=view},store)
   const render=(view:CollaborationView)=>{
-   if(disposed||!view.status)return
+   if(disposed)return
+   if(view.error){changed({text:'',state:'unknown',error:view.error});return}
+   if(!view.status)return
    const status=view.status,final=status.collaboration?.stages.find(stage=>stage.id==='final')
    const ended=['completed','cancelled','failed','interrupted'].includes(status.status)
    const proposals=(['a','b'] as const).map(agent=>view.panes[agent].text?`Agent ${agent.toUpperCase()}\n${view.panes[agent].text}`:'').filter(Boolean).join('\n\n')
    const activity=sharedWorkspaceActivity(status)
    const text=final?.text||proposals
-   if(ended&&!final?.text){
+   if(ended&&(status.status!=='completed'||final?.status!=='completed'||!final.text)){
     if(settling)return
     settling=true
-    void Promise.allSettled(status.participants.filter(participant=>participant.runId).map(participant=>deps.client.transcript(status.sessionId,participant.id))).then(results=>{
+    void workspaceSavedProposals(status,deps.client.transcript,{a:view.panes.a.text,b:view.panes.b.text}).then(saved=>{
      if(disposed)return
-     const saved=results.flatMap((result,index)=>result.status==='fulfilled'&&result.value.text?[`Agent ${status.participants.filter(participant=>participant.runId)[index].id.toUpperCase()}\n${result.value.text}`]:[]).join('\n\n')
-     changed({activity,text:workspaceSharedFailureText(status,saved||text),state:status.status==='completed'?'failed':workspaceReplyState(status.status),
+     changed({activity,text:workspaceSharedFailureText(status,saved||proposals),state:status.status==='completed'?'failed':workspaceReplyState(status.status),
       origin:{kind:'shared',id:status.sessionId,nodeId:status.sessionId},error:status.error??'The combined answer did not finish.'})
      store.clear();releaseAgent()
     });return

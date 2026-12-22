@@ -16,7 +16,7 @@ export interface CommittedReviewPacket {
 export function buildCommittedReviewPacket(deps: {
   sessions: CollaborationRepo; runs: SubagentRunRepo; lineages: LineageRepo
   authorize(ownerId: string, input: ProposalSessionInput): void
-}, ownerId: string, sessionId: string, recipientId: string): Readonly<CommittedReviewPacket> {
+}, ownerId: string, sessionId: string, recipientId: string, fullText = false): Readonly<CommittedReviewPacket> {
   const row = deps.sessions.get(sessionId, ownerId)
   if (!row) throw new Error('Session unavailable')
   const config = JSON.parse(row.config_json)
@@ -44,10 +44,10 @@ export function buildCommittedReviewPacket(deps: {
     const detail = deps.lineages.getDetail(input.conversationId, checkpoint.lineageId)
     if (!detail?.pathMessageIds.includes(checkpoint.messageId)) throw new Error('Missing proposal checkpoint')
     return Object.freeze({ authorId: participant.id, runId: run.id, attempt: run.attempt, lineageId: checkpoint.lineageId,
-      messageId: checkpoint.messageId, contentHash, text: run.final_response.slice(0, 6000), truncated: run.final_response.length > 6000, verified: false as const })
+      messageId: checkpoint.messageId, contentHash, text: fullText ? run.final_response : run.final_response.slice(0, 6000), truncated: !fullText && run.final_response.length > 6000, verified: false as const })
   })
   const packet = { schemaVersion: 1 as const, kind: 'cross_review_packet' as const, sessionId, recipientId, round: 1 as const,
     task: input.task, context: input.context, contextHash, proposals: Object.freeze(proposals) }
-  if (Buffer.byteLength(JSON.stringify(packet), 'utf8') > 65536) throw new Error('Review packet exceeds bounded context; explicit shorter context required')
+  if (!fullText && Buffer.byteLength(JSON.stringify(packet), 'utf8') > 65536) throw new Error('Review packet exceeds bounded context; explicit shorter context required')
   return Object.freeze(packet)
 }

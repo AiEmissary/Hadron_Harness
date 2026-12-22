@@ -4,7 +4,7 @@ import type {ProposalSessionStatus} from '../../../../../shared/collaboration'
 import type {ArchivedChat} from '../../../server/hadronTools/workspaceArchive'
 import {agentHistoryChats,sharedHistoryChat,workspaceReplyState} from './workspaceHistory'
 import {blankWorkspaceChat,type WorkspaceChat,type WorkspaceMessage} from './unifiedWorkspace'
-import {workspaceSharedFailureText} from './workspaceSharedFailure'
+import {workspaceSharedFailureText,workspaceSavedProposals} from './workspaceSharedFailure'
 
 export interface WorkspaceConversation {id:string;project_id?:string|null;user_id:string;title:string|null;storage_mode?:string;system_prompt?:string|null;conversation_context?:string|null}
 export interface WorkspaceLoaderApi {
@@ -108,11 +108,11 @@ export async function loadWorkspace(owner:string,projectId:string,id:string,api:
      if(task===tasks.at(-1))for(const participant of status.participants)primary.models[participant.id]={provider:participant.provider,modelName:participant.modelName}
      if(hasAnswer)continue
      const final=status.collaboration?.stages.find(stage=>stage.id==='final')
-     const replies=api.sharedTranscript?await Promise.allSettled(status.participants.filter(participant=>participant.runId).map(async participant=>({agent:participant.id,text:(await api.sharedTranscript!(sessionId,participant.id)).text}))):[]
-     const partial=replies.flatMap(result=>result.status==='fulfilled'&&result.value.text?[`Agent ${result.value.agent.toUpperCase()}\n${result.value.text}`]:[]).join('\n\n')
+     const partial=await workspaceSavedProposals(status,api.sharedTranscript)
      const ended=['completed','cancelled','failed','interrupted'].includes(status.status)
-     const text=final?.text||(ended?workspaceSharedFailureText(status,partial):partial)
-     const message:WorkspaceMessage={id:answerId,parentId:task.id,role:'assistant',agent:'both',text,state:ended&&status.status==='completed'&&!final?.text?'failed':workspaceReplyState(status.status),origin:{kind:'shared',id:sessionId,nodeId:final?.id??sessionId}}
+     const successful=status.status==='completed'&&final?.status==='completed'&&!!final.text
+     const text=ended&&!successful?workspaceSharedFailureText(status,partial):final?.text||partial
+     const message:WorkspaceMessage={id:answerId,parentId:task.id,role:'assistant',agent:'both',text,state:ended&&status.status==='completed'&&!successful?'failed':workspaceReplyState(status.status),origin:{kind:'shared',id:sessionId,nodeId:final?.id??sessionId}}
      const questionIndex=primary.messages.findIndex(message=>message.id===task.id);primary.messages.splice(questionIndex+1,0,message)
      if(task===tasks.at(-1))primary.selectedId=answerId
     }

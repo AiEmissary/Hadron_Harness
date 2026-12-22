@@ -39,6 +39,11 @@ export class CollaborationSupervisor {
       if (status.sessionId !== id) throw new Error('Session mismatch')
       if (this.view.status && status.revision < this.view.status.revision) return
       this.view = { ...this.view, status, error: null }; this.emit()
+      if (terminal(status.status)) {
+        for (const controller of Object.values(this.streams)) controller?.abort()
+        this.streams = {}
+        return
+      }
       for (const participant of status.participants) {
         if (participant.id !== 'a' && participant.id !== 'b') continue
         const key = participant.id
@@ -50,11 +55,11 @@ export class CollaborationSupervisor {
       }
     } catch {
       if (!controller.signal.aborted && generation === this.generation && !this.disposed) {
-        this.view = { ...this.view, error: 'Session status unavailable. Reconnect to check again.' }; this.emit()
+        this.view = { ...this.view, error: 'Work together status is temporarily unavailable. Hadron is checking the saved task.' }; this.emit()
       }
     } finally {
       if (generation === this.generation && !this.disposed && !controller.signal.aborted &&
-        this.view.status && !terminal(this.view.status.status) && !this.view.error) {
+        (!this.view.status || !terminal(this.view.status.status))) {
         this.poll = setTimeout(() => void this.refresh(generation), this.pollMs)
       }
     }

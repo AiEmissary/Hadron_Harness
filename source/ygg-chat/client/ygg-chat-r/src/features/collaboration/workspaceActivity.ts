@@ -12,5 +12,9 @@ export function sharedWorkspaceActivity(status:ProposalSessionStatus){
  const workflow=status.collaboration,phase=workflow?.phase
  const labels:Record<string,string>={proposals:'Preparing independent answers',reviews:'Cross-reviewing answers',verification:'Checking evidence',synthesis:'Combining answers',finished:'Joint reply finished'}
  const stages=workflow?.stages.filter(stage=>phase==='reviews'?stage.id==='review_a'||stage.id==='review_b':phase==='synthesis'?stage.id==='final':phase==='verification'?stage.id==='verification':false)??[]
- return [...(phase?[{label:labels[phase],state:replyState(status.status)}]:[]),...workspaceActivity([...(workflow?.folderActivity??[]),...(workflow?.toolActivity??[])],stages.length?stages.map(stage=>({id:stage.participantId,status:stage.status})):status.participants)]
+ const ended=['failed','cancelled','interrupted'].includes(status.status)
+ const stoppedLabels:Record<string,string>={proposals:'Collaboration stopped during initial replies',reviews:'Collaboration stopped during review',verification:'Collaboration stopped during verification',synthesis:'Collaboration stopped while combining replies',finished:'Collaboration stopped'}
+ const phaseLabel=phase&&ended?(phase==='proposals'&&status.participants.every(participant=>participant.status==='completed')?'Collaboration stopped before cross-review':stoppedLabels[phase]):phase?labels[phase]:undefined
+ const stageStatus=(state:string)=>ended&&['reserved','created','queued','pending','running','stopping'].includes(state)?'aborted':state
+ return [...(phaseLabel?[{label:phaseLabel,state:replyState(status.status)}]:[]),...workspaceActivity([...(workflow?.folderActivity??[]),...(workflow?.toolActivity??[])],stages.length?stages.map(stage=>({id:stage.participantId,status:stageStatus(stage.status)})):status.participants.map(participant=>({...participant,status:stageStatus(participant.status)})))]
 }

@@ -160,6 +160,60 @@ it('executes independent proposals, both canonical cross-reviews and one final u
   } finally { f.service.stop('owner', 'full'); await result; f.cleanup() }
 })
 
+it('continues from a long ChatGPT proposal and long review without discarding the saved originals', async () => {
+  const f = fixture(), input = {...f.input, context: 'c'.repeat(15989), participants: [
+    {...f.input.participants[0], provider: 'claudecode' as const}, f.input.participants[1],
+  ]}, service = new ProposalSessionService({...f.deps, admitModel:()=>true})
+  const proposalA='Claude proposal', proposalB='ChatGPT proposal ' + 'd'.repeat(10755), reviewA='Review '+ 'r'.repeat(12000)
+  const result=observe(service.start('owner', input))
+  try {
+    await count(f,2); f.pending[0](proposalA); f.pending[1](proposalB); await count(f,4)
+    expect(f.sessions.workflow('full','owner')?.phase).toBe('reviews')
+    for(const stage of f.sessions.workflowRuns('full','owner').filter(stage=>stage.run_id)){
+      const packet=JSON.parse(f.runs.getRunById(stage.run_id!)!.prompt)
+      expect(packet.proposals.map((proposal:any)=>[proposal.text,proposal.truncated])).toEqual([[proposalA,false],[proposalB,false]])
+    }
+    f.pending[2](reviewA);f.pending[3]('B review');await count(f,5)
+    const final=f.sessions.workflowRuns('full','owner').find(stage=>stage.stage_id==='final')!
+    expect(JSON.parse(f.runs.getRunById(final.run_id!)!.prompt).reviews[0].text).toBe(reviewA)
+    f.pending[4]('Combined answer'); expect((await result).error).toBeNull()
+    expect(service.status('owner','full')?.status).toBe('completed')
+    expect(service.transcript('owner','full','b')?.text).toBe(proposalB)
+  } finally {service.stop('owner','full');await result;f.cleanup()}
+})
+
+it('fits large multilingual replies into the packet byte budget with marked excerpts and intact saved originals', async () => {
+  const f=fixture(), text='Start '+ '漢字📘'.repeat(22000)+' End', result=observe(f.service.start('owner',f.input))
+  try {
+    await count(f,2);f.pending[0](text);f.pending[1]('Short proposal');await count(f,4)
+    const reviews=f.sessions.workflowRuns('full','owner').filter(stage=>stage.run_id)
+    for(const stage of reviews){
+      const prompt=f.runs.getRunById(stage.run_id!)!.prompt, packet=JSON.parse(prompt)
+      expect(Buffer.byteLength(prompt,'utf8')).toBeLessThanOrEqual(160000)
+      expect(packet.proposals[0]).toMatchObject({truncated:true,text:expect.stringContaining('omitted')})
+      expect(packet.proposals[0].text).toMatch(/^Start [\s\S]* End$/)
+      expect(packet.proposals[1]).toMatchObject({truncated:false,text:'Short proposal'})
+    }
+    f.pending[2](text);f.pending[3]('Short review');await count(f,5)
+    const final=f.sessions.workflowRuns('full','owner').find(stage=>stage.stage_id==='final')!,prompt=f.runs.getRunById(final.run_id!)!.prompt
+    expect(Buffer.byteLength(prompt,'utf8')).toBeLessThanOrEqual(160000)
+    expect(JSON.parse(prompt).reviews[0].truncated).toBe(true)
+    f.pending[4]('Combined answer');expect((await result).error).toBeNull()
+    expect(f.service.transcript('owner','full','a')?.text).toBe(text)
+  } finally {f.service.stop('owner','full');await result;f.cleanup()}
+})
+
+it('provides saved proposals directly in terminal status after a review failure and explains the phase', async () => {
+  const f=fixture(),result=observe(f.service.start('owner',f.input))
+  try{
+    await count(f,2);f.pending[0]('Saved A');f.pending[1]('Saved B');await count(f,4)
+    f.failures[2](new Error('Private provider details'));f.pending[3]('B review');await result
+    const status=f.service.status('owner','full')!
+    expect(status.status).toBe('failed');expect(status.error).toContain('review');expect(status.error).not.toContain('Private provider details')
+    expect(status.participants.map(participant=>participant.savedText)).toEqual(['Saved A','Saved B'])
+  }finally{f.service.stop('owner','full');await result;f.cleanup()}
+})
+
 it.each(['reviews', 'synthesis'] as const)('Stop during %s drains owned work and never publishes a final answer', async phase => {
   const f = fixture(), result = observe(f.service.start('owner', f.input))
   try {
@@ -179,7 +233,7 @@ it('preserves proposals on review failure, does not synthesize or retry, and sta
   const f = fixture(), result = observe(f.service.start('owner', f.input))
   try {
     await count(f, 2); f.pending[0]('A'); f.pending[1]('B'); await count(f, 4)
-    f.pending[2]('x'.repeat(8001)); f.pending[3]('B review')
+    f.failures[2](new Error('Mock provider failure')); f.pending[3]('B review')
     expect((await result).error).toBeTruthy()
     expect(f.service.status('owner', 'full')!.status).toBe('failed')
     expect(f.service.status('owner', 'full')!.artifacts).toHaveLength(2)
@@ -269,7 +323,7 @@ it.each(['stop','failure','revoked'] as const)('does not synthesize or retry whe
   try {
     await count(f,2);f.pending[0]('A');f.pending[1]('B');await count(f,4);f.pending[2]('R1');f.pending[3]('R2');await count(f,5)
     if(reason==='stop')f.service.stop('owner','full')
-    else {if(reason==='revoked'){f.deps.authorize.mockImplementation(()=>{throw Error('Revoked')});await expect(f.packets[4].hadronToolSession.invoke('web_read',{url:'https://example.com'},new AbortController().signal)).rejects.toThrow('Revoked');expect(f.sessions.verificationEvidence('full','owner')!.receipts).toEqual([])};f.pending[4](reason==='failure'?'x'.repeat(8001):'Report')}
+    else {if(reason==='revoked'){f.deps.authorize.mockImplementation(()=>{throw Error('Revoked')});await expect(f.packets[4].hadronToolSession.invoke('web_read',{url:'https://example.com'},new AbortController().signal)).rejects.toThrow('Revoked');expect(f.sessions.verificationEvidence('full','owner')!.receipts).toEqual([])};if(reason==='failure')f.failures[4](Error('Mock verification provider failure'));else f.pending[4]('Report')}
     expect((await result).error).toBeTruthy();expect(f.generate).toHaveBeenCalledTimes(5)
     expect(f.sessions.workflowRuns('full','owner').find(row=>row.stage_id==='final')!.run_id).toBeNull()
     f.sessions.reconcileInterrupted();expect(f.generate).toHaveBeenCalledTimes(5)
