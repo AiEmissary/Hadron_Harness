@@ -23,7 +23,7 @@ export interface HadronToolSession {
   toolCutoffAt?:number
   saveProgress?(text:string):void
   /** Only the shared implementer can resume after a coordinator checkpoint. */
-  onImplementationResume?(checkpoint:string, reason:'request_limit'|'reply_format'):void
+  onImplementationResume?(checkpoint:string, reason:'request_limit'|'reply_format'|'connection'):void
   /** Trusted optional same-provider helper; shares the existing helper quota and cancellation. */
   condense?(text:string,signal:AbortSignal):Promise<string>
   outcome?:HadronRunOutcome
@@ -75,6 +75,10 @@ export const HADRON_REPEATED_REQUEST_LIMIT=4
 export const HADRON_AGENT_TOOL_REQUESTS=100
 export const HADRON_SHARED_AGENT_TOOL_REQUESTS=200
 const MAX_FORMAT_RECOVERIES = 4
+// The ChatGPT adapter marks a transport error retryable only before any response bytes arrive.
+// Reset the delay after each successful response, but keep a ceiling across the entire task.
+const IMPLEMENTATION_RECONNECT_MS = [750, 1500, 10_000, 30_000, 60_000, 120_000]
+const MAX_IMPLEMENTATION_RECONNECTS = 8
 const FORMAT_CORRECTION = 'HOST PROTOCOL CORRECTION: The previous reply was not executed. Send one valid JSON object only. Use {"tool":"name","arguments":{...}} for one permitted operation or {"answer":"report","finished":true} for completed work. Use finished:false for unfinished work. Escape quotes, backslashes and newlines inside strings. Omit Markdown fences, native tool markup and extra fields.'
 const FORMAT_RECOVERY = 'HOST FORMAT RECOVERY: Resume the same assignment from the recorded results. The invalid requests were discarded. Preserve completed edits and do not replay commands. Check current files before making further changes. Choose a smaller next step. Prefer a direct file tool or a short single-line command over a long embedded script. If the work is complete, report the actual results.'
 function canonicalJson(value:unknown):string{
@@ -110,6 +114,8 @@ export async function runHadronToolConversation(input: {
   // A malformed reply never becomes a tool operation or part of the saved evidence.
   let formatErrors = 0
   let formatRecoveries = 0
+  let consecutiveDisconnects = 0
+  let reconnects = 0
   let formatCheckpoint = ''
   const clearFormatErrors = () => {
     formatErrors = 0
@@ -249,7 +255,10 @@ export async function runHadronToolConversation(input: {
       if(tooLarge())return partial('context_limit')
     }
     let text:string
-    try{text=await input.generate(packet, instructions())}
+    try{
+      text=await input.generate(packet, instructions())
+      consecutiveDisconnects=0
+    }
     catch(error){
       input.signal.throwIfAborted()
       // Only retry a rejected text-generation request. No prior tool operation is repeated.
@@ -257,7 +266,25 @@ export async function runHadronToolConversation(input: {
       // Trusted adapters mark only generation failures eligible for recovery.
       // No host tool is replayed: retry the next reply against the same task and saved receipts.
       const code=(error as {code?:unknown})?.code
-      if((code==='hadron_retryable_generation'||code==='hadron_retryable_transport')&&providerRetries<2&&remainingRequests>1&&(input.session.deadlineAt===undefined||input.session.deadlineAt-Date.now()>60000)){
+      const reconnect = code === 'hadron_retryable_transport' && resumeImplementation
+      const delay = IMPLEMENTATION_RECONNECT_MS[consecutiveDisconnects]
+      const canWait = (ms:number) => implementationDeadline !== undefined && implementationDeadline - Date.now() > ms + 60_000
+        && (input.session.toolCutoffAt === undefined || input.session.toolCutoffAt - Date.now() > ms)
+      if (reconnect && delay !== undefined && reconnects < MAX_IMPLEMENTATION_RECONNECTS && remainingRequests > 1 && canWait(delay)) {
+        await recoveryDelay(delay, undefined, {signal:input.signal})
+        input.signal.throwIfAborted()
+        if (canWait(0)) {
+          // Recheck the grant and original chat after waiting. The next loop sends the
+          // existing transcript, including completed operations, to a fresh worker.
+          reconnect(progressText() || 'No operations recorded yet.', 'connection')
+          input.signal.throwIfAborted()
+          consecutiveDisconnects++
+          reconnects++
+          providerRetries++
+          continue
+        }
+      }
+      if(!reconnect&&(code==='hadron_retryable_generation'||code==='hadron_retryable_transport')&&providerRetries<2&&remainingRequests>1&&(input.session.deadlineAt===undefined||input.session.deadlineAt-Date.now()>60000)){
         providerRetries++
         if(code==='hadron_retryable_generation'&&transcript.length>1)await condense(true)
         await recoveryDelay(code==='hadron_retryable_transport'?750*providerRetries:750,undefined,{signal:input.signal})
@@ -267,7 +294,8 @@ export async function runHadronToolConversation(input: {
       const evidence=transcript.filter(item=>item.role==='tool_evidence'||item.role==='host_memory')
       if(input.session.execution==='agent'&&evidence.length){
         const reason=((error instanceof Error?error.message:'').replace('no host retry was made',providerRetries?'no further retry was made':'no host retry was made')).slice(0,400)||'No reason was available.'
-        outcome.incompleteReason='agent_incomplete';outcome.kind='request_failed';outcome.detail=reason
+        outcome.incompleteReason='agent_incomplete';outcome.kind='request_failed'
+        outcome.detail=reconnect && consecutiveDisconnects ? reason+' Automatic reconnection failed after '+consecutiveDisconnects+(consecutiveDisconnects===1?' retry.':' retries.') : reason
         return 'Not finished — the model request failed before a final answer'+(providerRetries?` after ${providerRetries} bounded recovery attempts.`:', and no automatic retry was made.')+' Reason: '+reason+'\nEarlier operations may already have changed files. Saved evidence follows; it does not establish completion. Continue to resume from it.\n\n'+evidence.slice(-8).map((item,index)=>'Operation '+(index+1)+':\n```json\n'+JSON.stringify(item.content).slice(0,1200)+'\n```').join('\n\n')
       }
       if(providerRetries)throw Error(`The model request still failed after ${providerRetries} bounded recovery attempts. `+(error instanceof Error?error.message.replace('no host retry was made','no further retry was made'):'No reason was available.'))

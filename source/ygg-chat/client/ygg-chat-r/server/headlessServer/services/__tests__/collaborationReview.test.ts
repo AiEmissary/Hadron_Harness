@@ -77,11 +77,12 @@ it('propagates one absolute task deadline through both proposals and reviews wit
  }finally{service.stop('owner',f.input.sessionId);await result;f.cleanup()}
 })
 
-it.each(['200 requests','malformed replies'])('resumes Agent A after %s, keeps Agent B’s original assessment, and publishes one combined reply in the same chat',async scenario=>{
+it.each(['200 requests','malformed replies','a dropped connection'])('resumes Agent A after %s, keeps Agent B’s original assessment, and publishes one combined reply in the same chat',async scenario=>{
  const f=fixture(),limit=HADRON_SHARED_AGENT_TOOL_REQUESTS
  const malformed=scenario==='malformed replies'
- const boundary=malformed?3:limit
- const evidence=malformed?'fixture-1.ts':'One final test remains'
+ const disconnected=scenario==='a dropped connection'
+ const boundary=malformed?3:disconnected?2:limit
+ const evidence=boundary===limit?'One final test remains':'fixture-1.ts'
  const invoke=vi.fn(async(_tool:string,args:any)=>({success:true,path:args.path}))
  const service=new ProposalSessionService({...f.deps,projectSession:(_owner,_input,stage)=>admitHadronToolSession({
   ...(stage==='proposal_a'?{execution:'agent' as const,requireCompletionStatus:true,maxRequests:limit}:{}),
@@ -107,6 +108,7 @@ it.each(['200 requests','malformed replies'])('resumes Agent A after %s, keeps A
   return {content:await runHadronToolConversation({session:toolSession,task:request.userContent,signal:request.signal,generate:async(raw,instructions)=>{
    const packet=JSON.parse(raw)
    requests++
+   if(disconnected && requests===2)throw Object.assign(Error('No response bytes'),{code:'hadron_retryable_transport'})
    if(malformed && requests===2)return '{"tool":"powershell","arguments":{"command":"discard-me'
    if(malformed && requests===3)return '{"tool":"powershell","arguments":null}'
    if(requests<boundary)return JSON.stringify({tool:requests===1?'edit_file':'read_file',arguments:{path:'fixture-'+requests+'.ts'}})
@@ -115,9 +117,14 @@ it.each(['200 requests','malformed replies'])('resumes Agent A after %s, keeps A
     return JSON.stringify({answer:'Saved fixture edit completed. One final test remains.',finished:false})
    }
    if(requests===boundary+1){
-    expect(packet).toMatchObject({remainingRequests:malformed?limit-boundary:limit,finalAnswerRequired:false,savedProgress:{untrustedContent:true,text:expect.stringContaining(evidence)}})
+    expect(packet).toMatchObject({remainingRequests:boundary===limit?limit:limit-boundary,finalAnswerRequired:false})
     expect(packet.transcript[0].content).toBe(request.userContent)
-    expect(instructions).toContain(malformed?'HOST FORMAT RECOVERY':'Do not replay completed edits or commands')
+    if(disconnected){
+     expect(packet.transcript.some((item:any)=>item.role==='tool_evidence' && item.content.result.path===evidence)).toBe(true)
+    }else{
+     expect(packet.savedProgress).toMatchObject({untrustedContent:true,text:expect.stringContaining(evidence)})
+     expect(instructions).toContain(malformed?'HOST FORMAT RECOVERY':'Do not replay completed edits or commands')
+    }
     expect(raw).not.toContain('discard-me')
     resumeRequested=true
     await resumeGate
@@ -128,10 +135,11 @@ it.each(['200 requests','malformed replies'])('resumes Agent A after %s, keeps A
  })
  const result=observe(service.start('owner',input))
  try{
-  await vi.waitFor(()=>expect(resumeRequested).toBe(true))
+  await vi.waitFor(()=>expect(resumeRequested).toBe(true),{timeout:3000})
   const before=service.status('owner',input.sessionId)!
   expect(before).toMatchObject({conversationId:input.conversationId,status:'running',collaboration:{phase:'proposals',implementationResumed:true},participants:[{status:'running'},{status:'completed'}]})
   expect(service.journal('owner',input.sessionId,'a')?.markdown).toContain(evidence)
+  if(disconnected)expect(service.journal('owner',input.sessionId,'a')?.markdown).toContain('retried its ChatGPT connection')
   releaseResume()
   expect((await result).error).toBeNull()
   const after=service.status('owner',input.sessionId)!
@@ -139,7 +147,7 @@ it.each(['200 requests','malformed replies'])('resumes Agent A after %s, keeps A
   expect(service.tree('owner',input.conversationId).nodes).toEqual(expect.arrayContaining([expect.objectContaining({kind:'response',conversationId:input.conversationId,parentId:'shared-task:'+input.sessionId,text:combined})]))
   expect(f.generate).toHaveBeenCalledTimes(5)
   expect(invoke.mock.calls.filter(([tool])=>tool==='edit_file')).toHaveLength(1)
-  expect(invoke).toHaveBeenCalledTimes(malformed?2:limit)
+  expect(invoke).toHaveBeenCalledTimes(boundary===limit?limit:2)
  }finally{releaseResume();service.stop('owner',input.sessionId);await result;f.cleanup()}
 })
 

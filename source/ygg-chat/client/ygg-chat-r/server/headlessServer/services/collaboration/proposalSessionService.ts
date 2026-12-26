@@ -312,9 +312,11 @@ export class ProposalSessionService {
           validateAnchor()
           const active=this.active.get(input.sessionId)
           if(!active)throw Error('Collaboration session is not active')
-          const note = reason === 'reply_format'
-            ? 'Agent A resumed from saved work after invalid replies. Hadron discarded the rejected requests.'
-            : 'Agent A resumed after reaching the tool-request limit.'
+          const note = {
+            reply_format: 'Agent A resumed from saved work after invalid replies. Hadron discarded the rejected requests.',
+            request_limit: 'Agent A resumed after reaching the tool-request limit.',
+            connection: 'Agent A retried its ChatGPT connection using saved work. No reply data arrived on the previous attempt.',
+          }[reason]
           active.implementationCheckpoint=note+'\n\n'+text
           this.refreshJournals(ownerId,input.sessionId)
         }
