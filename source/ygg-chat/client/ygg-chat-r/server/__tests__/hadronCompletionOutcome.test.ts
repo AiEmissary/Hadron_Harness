@@ -1,5 +1,5 @@
 import {expect,it,vi} from 'vitest'
-import {runHadronToolConversation,admitHadronToolSession,withHadronAssessment,type HadronToolSession} from '../hadronTools/types.js'
+import {runHadronToolConversation,admitHadronToolSession,withHadronAssessment,HADRON_SHARED_AGENT_TOOL_REQUESTS,type HadronToolSession} from '../hadronTools/types.js'
 import {hadronIncompleteMessage,hadronAgentOutcomeFailure,hadronOutcomeNeedsUser,HADRON_READ_ONLY_UNFINISHED} from '../../../../shared/hadronWorkOutcome.js'
 
 const controller=()=>new AbortController().signal
@@ -137,4 +137,26 @@ it('records why unfinished work stopped so the message says whether the user mus
  expect(hadronOutcomeNeedsUser(message)).toBe(true);expect(hadronAgentOutcomeFailure(message)).toBe(message)
  expect(hadronIncompleteMessage({incompleteReason:'agent_incomplete'})).toMatch(/^Partly done .*did not say it needs anything from you/)
  expect(hadronAgentOutcomeFailure('Some provider error')).toBeUndefined()
+})
+
+it('can finish an admitted coding stage after the old 100-request ceiling',async()=>{
+ const invoke=vi.fn(async()=>({success:true})),current=admitHadronToolSession({execution:'agent',requireCompletionStatus:true,
+  deadlineAt:Date.now()+300_000,maxRequests:HADRON_SHARED_AGENT_TOOL_REQUESTS,instructions:'Fixture coding',invoke})
+ let requests=0
+ const generate=async (packet:string)=>{
+  const progress=JSON.parse(packet)
+  expect(progress.finalAnswerRequired).toBe(false)
+  requests++
+  return JSON.stringify(requests<=102?{tool:'read_file',arguments:{path:`fixture-${requests}.ts`}}:{answer:'All fixture changes verified.',finished:true})
+ }
+ await expect(runHadronToolConversation({session:current,task:'Continue saved fixture work',signal:controller(),generate})).resolves.toBe('All fixture changes verified.')
+ expect(invoke).toHaveBeenCalledTimes(102)
+ expect(current.outcome?.incompleteReason).toBeUndefined()
+})
+
+it.each(['read-only','agent without a deadline'])('rejects an extended coding budget for %s',async mode=>{
+ const generate=vi.fn(),current=admitHadronToolSession({...(mode==='read-only'?{readsDocuments:true as const}:{execution:'agent' as const}),
+  maxRequests:HADRON_SHARED_AGENT_TOOL_REQUESTS,instructions:'Fixture',invoke:vi.fn()})
+ await expect(runHadronToolConversation({session:current,task:'Fixture',signal:controller(),generate})).rejects.toThrow('Invalid host protocol budget')
+ expect(generate).not.toHaveBeenCalled()
 })

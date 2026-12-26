@@ -9,7 +9,7 @@ import {ProposalSessionService} from '../collaboration/proposalSessionService.js
 import {ProjectReadHost} from '../../../hadronTools/projectRead.js'
 import {ProjectAgentHost} from '../../../hadronTools/projectAgent.js'
 import {editFile} from '../../../tools/editFile.js'
-import {admitHadronToolSession,isHadronToolSession} from '../../../hadronTools/types.js'
+import {admitHadronToolSession,isHadronToolSession,HADRON_SHARED_AGENT_TOOL_REQUESTS} from '../../../hadronTools/types.js'
 
 it('performs shared coding through explicit native Agent permission with no separate preview workflow',async()=>{
  const root=mkdtempSync(path.join(os.tmpdir(),'hadron-shared-agent-test-'))
@@ -21,6 +21,8 @@ it('performs shared coding through explicit native Agent permission with no sepa
   if(packet.kind==='combined_answer_packet')return {content:'Changed value.cjs to 2. Tests were not run.'}
   const session=request.hadronToolSession
   expect(session.execution).toBe(request.systemPrompt.includes('sole implementer')?'agent':undefined)
+  if(session.execution==='agent')expect(session.maxRequests).toBe(HADRON_SHARED_AGENT_TOOL_REQUESTS)
+  else expect(session.maxRequests??8).toBeLessThan(HADRON_SHARED_AGENT_TOOL_REQUESTS)
   await session.invoke('project_read',{path:'value.cjs'},request.signal)
   if(session.execution==='agent'&&!changed){
    changed=true

@@ -14,7 +14,7 @@ import { freezeSharedContinuation, readProposalConfig } from './sharedContinuati
 import { CollaborationReview, CollaborationWorkflowError } from './collaborationReview.js'
 import {withHadronToolDeadline,withHadronAssessment} from '../../../hadronTools/types.js'
 import {hadronTimeFailure} from './timeFailure.js'
-import {hadronAgentOutcomeFailure,hadronOutcomeNeedsUser,HADRON_READ_ONLY_UNFINISHED,HADRON_LEGACY_AGENT_INCOMPLETE} from '../../../../../../shared/hadronWorkOutcome.js'
+import {hadronAgentOutcomeFailure,hadronOutcomeNeedsUser,HADRON_READ_ONLY_UNFINISHED,HADRON_LEGACY_AGENT_INCOMPLETE,HADRON_REQUEST_LIMIT} from '../../../../../../shared/hadronWorkOutcome.js'
 
 const MAX_SHARED_DEADLINE_MS = 600_000
 const IMPLEMENTATION_WINDOW_MS = 60 * 60_000
@@ -145,7 +145,7 @@ export class ProposalSessionService {
     const workflow = this.deps.sessions.workflow(sessionId, ownerId)
     const researchFailure=participants.find(participant=>{
       const run=participant.run_id?this.deps.runs.getRunById(participant.run_id):null
-      return run?.status==='error'&&/request budget|tool request limit|tool conversation context limit/i.test(run.error??'')
+      return !(input.projectMode==='agent'&&participant.participant_id==='a')&&run?.status==='error'&&/request budget|tool request limit|tool conversation context limit/i.test(run.error??'')
     })
     const failedStage=workflow?.status==='failed'?this.deps.sessions.workflowRuns(sessionId,ownerId).find(stage=>stage.run_id&&this.deps.runs.getRunById(stage.run_id)?.status==='error'):undefined
     const failedParticipant=failedStage??participants.find(participant=>participant.run_id&&this.deps.runs.getRunById(participant.run_id)?.status==='error')
@@ -153,6 +153,9 @@ export class ProposalSessionService {
     const claudeSignIn=failedSelection?.provider==='claudecode'&&failedParticipant?.run_id&&this.deps.runs.getRunById(failedParticipant.run_id)?.error?.startsWith('Claude sign-in has expired or could not be refreshed.')
     const failedRun=failedParticipant?.run_id?this.deps.runs.getRunById(failedParticipant.run_id):null
     const failedRunError=failedRun?.error??''
+    const implementationLimit=input.projectMode==='agent'&&failedParticipant?.participant_id==='a'&&workflow?.phase==='proposals'&&
+      (failedRunError.startsWith(HADRON_REQUEST_LIMIT)||failedRunError==='Hadron tool request limit reached')
+      ? `${HADRON_REQUEST_LIMIT} Agent A’s saved implementation report and available peer work are in this chat. Send Continue to pick up the remaining work.` : undefined
     const workIncomplete=hadronAgentOutcomeFailure(failedRunError)
     const chatgptRateLimit=failedSelection?.provider==='openaichatgpt'&&failedRunError.includes('Hadron ChatGPT temporarily unavailable [upstream_http_429]')
       ? 'ChatGPT returned a temporary rate limit (HTTP 429).' : undefined
@@ -193,7 +196,7 @@ export class ProposalSessionService {
           ...(showSaved ? { savedText: saved.length > 1_000_000 ? saved.slice(0, 999_900) + '\n[Reply excerpt. See the agent job log for saved work.]' : saved } : {}) }
       }),
       artifacts: (JSON.parse(row.checkpoints_json ?? '[]') as ProposalCheckpoint[]).map(checkpoint =>
-        ({ ...checkpoint, kind: 'proposal', verified: false })), error: researchFailure?`Agent ${researchFailure.participant_id.toUpperCase()} reached Hadron’s research limit before returning a final answer. The collaboration stopped before review. Saved folder activity and job logs remain available; this is not a sign-in or folder-permission error.`:participantFailure??deadlineFailure??legacyFailure??workflow?.error??row.error,
+        ({ ...checkpoint, kind: 'proposal', verified: false })), error: implementationLimit??(researchFailure?`Agent ${researchFailure.participant_id.toUpperCase()} reached Hadron’s research limit before returning a final answer. The collaboration stopped before review. Saved folder activity and job logs remain available; this is not a sign-in or folder-permission error.`:participantFailure??deadlineFailure??legacyFailure??workflow?.error??row.error),
       ...(workflow ? { collaboration: { phase: workflow.phase === 'reviews' && this.deps.sessions.workflowRuns(sessionId, ownerId).some(stage => stage.stage_id === 'verification' && stage.run_id) ? 'verification' as const : workflow.phase, maxRequests: input.workflow === 'review_verify_and_synthesis' ? 13 as const : 5 as const,
         researchLimited:[...participants.map(item=>item.run_id),...this.deps.sessions.workflowRuns(sessionId,ownerId).map(item=>item.run_id)].some(id=>id&&this.deps.runs.getRunById(id)?.final_response?.startsWith('### Partial research — limit reached')),
         ...(input.projectGrantId?{folderAccess:true,folderActivity:(this.deps.projectActivity?.(ownerId,input)??[]).slice(-200)}:{}),

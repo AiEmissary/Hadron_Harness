@@ -6,7 +6,7 @@ import {CollaborationSupervisor,type CollaborationView} from './supervisor'
 import type {createCollaborationClient} from './client'
 import type {WorkspaceRunRequest,WorkspaceRunTransport} from './workspaceRunner'
 import {workspaceReplyState} from './workspaceHistory'
-import {workspaceHandoverContext,workspaceHistorySize} from './workspaceContext'
+import {workspaceHandoverContext,workspaceHistorySize,workspaceImplementationHandover} from './workspaceContext'
 import {workspaceSharedFailureText,workspaceSavedProposals} from './workspaceSharedFailure'
 
 type Client=Pick<ReturnType<typeof createCollaborationClient>,'prepareTask'|'preflight'|'start'|'status'|'stream'|'stop'|'transcript'>
@@ -25,7 +25,11 @@ export function sharedWorkspaceTransport(deps:{client:Client;workspaceId:string;
   })
   const selected=request.path.at(-1),parent=selected?.origin
   const parentSessionId=!request.continuation&&workspaceHistorySize(request.path)<20000&&!request.path.some(message=>message.edited||message.note)&&selected?.role==='assistant'&&selected.state==='completed'&&parent?.kind==='shared'?parent.id.replace(/^shared:/,''):undefined
-  const context=workspaceHandoverContext(parentSessionId?[]:request.path,request.question.context??'',request.agent,request.continuation?.compact?Math.min(16000,Math.max(8000,(request.question.context?.length??0)+2000)):16000)
+  const contextLimit=request.continuation?.compact?Math.min(16000,Math.max(8000,(request.question.context?.length??0)+2000)):16000
+  const currentContext=request.question.context??''
+  const context=workspaceHandoverContext(parentSessionId?[]:request.path,currentContext,request.agent,contextLimit)
+  const unfinishedSession=request.permission==='agent'&&selected?.role==='assistant'&&selected.state==='failed'&&!selected.edited&&!selected.note&&parent?.kind==='shared'&&
+   /^(?:please\s+)?(?:continue|resume|finish|carry on|keep going)\b/i.test(request.question.text.trim())?parent.id.replace(/^shared:/,''):undefined
   const store=deps.store(request)
   if(store.read())throw Error('There is a saved shared task to reconnect before sending another message')
   let started=false,disposed=false,stoppedBeforeLaunch=false,posted=false,launch:Promise<void>|undefined,settling=false,admitted:AdmissionState|undefined,agentId:string|undefined
@@ -64,9 +68,21 @@ export function sharedWorkspaceTransport(deps:{client:Client;workspaceId:string;
   const startFlow=async()=>{
     if(request.permission==='agent')agentId=(await deps.agentAccess!(request)).id
     if(disposed||stoppedBeforeLaunch){releaseAgent();return}
+    let handover=context
+    if(unfinishedSession){
+     try{
+      const status=await deps.client.status(unfinishedSession,AbortSignal.timeout(5000))
+      if(status.sessionId===unfinishedSession&&status.conversationId===deps.workspaceId&&status.status==='failed'){
+       const a=status.participants.find(participant=>participant.id==='a')?.savedText
+       const b=status.participants.find(participant=>participant.id==='b')?.savedText
+       if(a)handover=workspaceImplementationHandover(request.path,currentContext,request.agent,contextLimit,a,b??'')
+      }
+     }catch{/* The selected saved message is already included in the ordinary handoff. */}
+    }
+    if(disposed||stoppedBeforeLaunch){releaseAgent();return}
     const source=await deps.client.prepareTask(request.id,deps.workspaceId,request.question.text)
     const input:ProposalSessionInput={schemaVersion:1,sessionId:request.id,conversationId:deps.workspaceId,
-     sourceLineageId:source.sourceLineageId,anchorMessageId:source.anchorMessageId,task:request.question.text,context,participants,...(request.images?.length?{images:request.images}:{}),...(request.documents?.length?{documents:request.documents}:{}),
+     sourceLineageId:source.sourceLineageId,anchorMessageId:source.anchorMessageId,task:request.question.text,context:handover,participants,...(request.images?.length?{images:request.images}:{}),...(request.documents?.length?{documents:request.documents}:{}),
      workflow:'review_and_synthesis',...(request.folder?{projectGrantId:agentId??request.folder.id}:{}),...(request.permission==='agent'?{projectMode:'agent'}:{}),
      ...(parentSessionId?{parentSessionId,includeParentContext:true}:{}),
     }

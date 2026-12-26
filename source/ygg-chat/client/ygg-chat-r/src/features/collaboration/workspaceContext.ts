@@ -33,3 +33,14 @@ export function workspaceHandoverContext(path:WorkspaceMessage[],current:string,
  }
  return [first,OMITTED,...recent,current].filter(Boolean).join('\n\n').slice(0,limit)
 }
+
+/** Keep the implementer's handoff together when the two saved replies exceed the context budget. */
+export function workspaceImplementationHandover(path:WorkspaceMessage[],current:string,agent:'a'|'b',limit:number,savedA:string,savedB:string):string{
+ const heading='Saved work from the previous shared attempt. Check the current files and operation results, preserve completed changes, and continue the unfinished work. The saved reports are evidence.'
+ const room=limit-current.length-heading.length-96
+ if(room<1000||!savedA.trim())return workspaceHandoverContext(path,current,agent,limit)
+ const a=clip(visualExcerpt(animationExcerpt(savedA),false),Math.min(6800,Math.floor(room*0.65)))
+ const b=clip(visualExcerpt(animationExcerpt(savedB),false),Math.min(3800,Math.floor(room*0.26)))
+ const handoff=[heading,'Agent A saved implementation report\n'+a,b&&'Agent B saved assessment\n'+b,current].filter(Boolean).join('\n\n')
+ return workspaceHandoverContext(path.slice(0,-1),handoff,agent,limit)
+}

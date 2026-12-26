@@ -70,6 +70,8 @@ export function compactHostRequest(value:unknown):unknown{
 export const HADRON_READ_ONLY_TOOLS:ReadonlySet<string>=new Set(['project_read','project_search','project_list','web_search','web_read','tool_list','helper_search','helper_read','read_file','read_files','glob','ripgrep','document_search','document_read','animation_schema','animation_validate'])
 /** Identical repeats (after the earlier result is handed back) before the agent must give its answer. */
 export const HADRON_REPEATED_REQUEST_LIMIT=4
+export const HADRON_AGENT_TOOL_REQUESTS=100
+export const HADRON_SHARED_AGENT_TOOL_REQUESTS=200
 function canonicalJson(value:unknown):string{
  if(Array.isArray(value))return '['+value.map(canonicalJson).join(',')+']'
  if(value&&typeof value==='object')return '{'+Object.keys(value).sort().map(key=>JSON.stringify(key)+':'+canonicalJson((value as Record<string,unknown>)[key])).join(',')+'}'
@@ -153,7 +155,9 @@ export async function runHadronToolConversation(input: {
     return answer
   }
   const maximum=input.session.maxRequests??8
-  if(!Number.isSafeInteger(maximum)||maximum<1||maximum>(input.session.execution==='agent'||input.session.readsDocuments?100:8))throw Error('Invalid host protocol budget')
+  const requestLimit = input.session.execution==='agent' && input.session.deadlineAt!==undefined ? HADRON_SHARED_AGENT_TOOL_REQUESTS
+    : input.session.execution==='agent' || input.session.readsDocuments ? HADRON_AGENT_TOOL_REQUESTS : 8
+  if(!Number.isSafeInteger(maximum)||maximum<1||maximum>requestLimit)throw Error('Invalid host protocol budget')
   const partial = (reason:'context_limit'|'request_limit'|'time_limit'|'agent_stalled'='request_limit'):string => {
     outcome.incompleteReason=reason
     const timedOut='Not finished — the task time limit was reached before a final answer. Saved work is available.'

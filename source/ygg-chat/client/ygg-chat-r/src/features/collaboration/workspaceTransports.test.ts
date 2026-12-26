@@ -70,6 +70,23 @@ it('sends a shared follow-up directly from the selected combined answer with bot
  expect(f.client.start.mock.calls[0][0]).toMatchObject({images:[fixtureImage],parentSessionId:'previous-session',includeParentContext:true,projectGrantId:'read-grant',participants:[{id:'a',provider:'openaichatgpt'},{id:'b',provider:'claudecode'}]})
  expect(f.events.at(-1)?.text).toBe('Here is the combined answer.');expect(f.saved()).toBeNull()
 })
+it('prioritizes Agent A’s saved report and preserves B’s assessment when continuing in the same coding chat',async()=>{
+ const f=sharedFixture(),input=request('together'),failed=sharedStatus('failed')
+ input.permission='agent';input.folder={id:'folder',label:'Project'};input.question={...input.question,text:'Continue',context:'Use the current project instructions.'}
+ input.path=[{id:'q',parentId:null,role:'user',text:'Finish the scoped project repair.',state:'completed'},
+  {id:'saved',parentId:'q',role:'assistant',agent:'both',state:'failed',text:'Old joint failure '+ 'x'.repeat(22000),origin:{kind:'shared',id:'previous-session',nodeId:'previous-session'}}]
+ failed.sessionId='previous-session';failed.participants=failed.participants.map(participant=>({...participant,savedText:participant.id==='a'?'Already applied fixture change. '+ 'a'.repeat(5600)+' Remaining check is regression 184.':'Review evidence starts here. '+ 'b'.repeat(8100)+' Keep the original safeguards.'}))
+ f.client.status.mockResolvedValueOnce(failed)
+ const handle=sharedWorkspaceTransport({client:f.client,workspaceId:'workspace',store:()=>f.store,agentAccess:async()=>({id:'agent-grant'})}).create(input,event=>f.events.push(event));handles.push(handle)
+ await handle.start();await wait(()=>f.events.some(event=>event.state==='completed'))
+ expect(f.client.status).toHaveBeenCalledWith('previous-session',expect.any(AbortSignal))
+ expect(f.client.start).toHaveBeenCalledTimes(1)
+ const sent=f.client.start.mock.calls[0][0]
+ expect(sent).toMatchObject({sessionId:'request',task:'Continue',projectMode:'agent'})
+ expect(sent).not.toHaveProperty('parentSessionId')
+ for(const text of ['Already applied fixture change.','Remaining check is regression 184.','Review evidence starts here.','Keep the original safeguards.','Use the current project instructions.','Finish the scoped project repair.'])expect(sent.context).toContain(text)
+ expect(sent.context.length).toBeLessThanOrEqual(16000)
+})
 it('keeps available replies visible when a shared task fails before synthesis',async()=>{
  const f=sharedFixture(),failed=sharedStatus('failed');failed.collaboration!.stages=[]
  f.client.status.mockResolvedValue(failed)

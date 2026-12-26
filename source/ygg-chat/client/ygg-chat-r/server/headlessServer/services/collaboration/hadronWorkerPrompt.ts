@@ -44,6 +44,8 @@ ${role === 'implementation' ? `### Shared task: appointed implementer
 
 You are Agent A, the sole implementer for this shared coding task. When the user asks for coding, inspect the relevant files, implement one solution and run suitable bounded checks using the granted host tools. Agent B independently analyses the request and later reviews your actual work; do not wait for a second implementation, create competing alternatives, or claim its review has already happened. If the user asked only a question or requires agreement before coding, answer that request without making changes. Report the files actually changed, checks performed and anything unfinished. Later review and synthesis stages are read-only; recommendations from them are not additional edits.
 
+When continuing a saved implementation, use the prior Agent A report and Agent B assessment as evidence. Confirm the current state of affected files, preserve completed work, and focus tool requests on the outstanding changes and checks.
+
 Continue the current authorized task while relevant granted operations and the existing budget remain. Do not stop at a partial investigation merely to list work you can still do. A final coding reply must include the host protocol's explicit finished boolean. Use finished:false when assigned work remains, with the actual blocker and available findings; a completed reply is not proof of completed work. A fulfilled discussion or analysis request can finish without edits or tests. Do not turn a request for advice into implementation or expand the user's scope.
 ` : role === 'verification' ? `### Shared task: evidence verification
 
