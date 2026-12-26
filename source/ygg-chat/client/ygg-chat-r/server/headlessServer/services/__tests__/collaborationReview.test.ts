@@ -6,7 +6,7 @@ import { createCollaborationSchema, createCollaborationDeletionGuards } from '..
 import { CollaborationRepo } from '../../persistence/collaborationRepo.js'
 import { ProposalSessionService } from '../collaboration/proposalSessionService.js'
 import { createHadronToolSession } from '../../../hadronTools/toolSession.js'
-import { isHadronToolSession,admitHadronToolSession,runHadronToolConversation } from '../../../hadronTools/types.js'
+import { HADRON_SHARED_AGENT_TOOL_REQUESTS,isHadronToolSession,admitHadronToolSession,runHadronToolConversation } from '../../../hadronTools/types.js'
 import { AgentJobJournal } from '../collaboration/agentJobJournal.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import os from 'node:os'
@@ -77,6 +77,66 @@ it('propagates one absolute task deadline through both proposals and reviews wit
  }finally{service.stop('owner',f.input.sessionId);await result;f.cleanup()}
 })
 
+it('resumes Agent A after 200 requests, keeps Agent B’s original assessment, and publishes one combined reply in the same chat',async()=>{
+ const f=fixture(),limit=HADRON_SHARED_AGENT_TOOL_REQUESTS
+ const invoke=vi.fn(async(_tool:string,args:any)=>({success:true,path:args.path}))
+ const service=new ProposalSessionService({...f.deps,projectSession:(_owner,_input,stage)=>admitHadronToolSession({
+  ...(stage==='proposal_a'?{execution:'agent' as const,requireCompletionStatus:true,maxRequests:limit}:{}),
+  instructions:'Fixture scoped tools',invoke,
+ })})
+ const input={...f.input,projectGrantId:'fixture-grant',projectMode:'agent' as const}
+ const combined='Combined reply: Agent A finished and verified the changes; Agent B cross-reviewed the results.'
+ let requests=0,resumeRequested=false
+ let releaseResume!:()=>void
+ const resumeGate=new Promise<void>(resolve=>{releaseResume=resolve})
+ f.generate.mockImplementation(async(provider,request:any)=>{
+  expect(provider).toBe('openaichatgpt')
+  const toolSession=request.hadronToolSession
+  if(!toolSession){
+   expect(request.userContent).toContain('Initial assessment from Agent B')
+   expect(request.userContent).toContain('Implementation finished after confirming the saved changes')
+   return {content:combined}
+  }
+  if(toolSession.execution!=='agent'){
+   expect(toolSession.onRequestLimitContinuation).toBeUndefined()
+   return {content:JSON.parse(request.userContent).kind===undefined?'Initial assessment from Agent B':'Read-only cross-review'}
+  }
+  return {content:await runHadronToolConversation({session:toolSession,task:request.userContent,signal:request.signal,generate:async(raw,instructions)=>{
+   const packet=JSON.parse(raw)
+   requests++
+   if(requests<limit)return JSON.stringify({tool:requests===1?'edit_file':'read_file',arguments:{path:'fixture-'+requests+'.ts'}})
+   if(requests===limit){
+    expect(packet.finalAnswerRequired).toBe(true)
+    return JSON.stringify({answer:'Saved fixture edit completed. One final test remains.',finished:false})
+   }
+   if(requests===limit+1){
+    expect(packet).toMatchObject({remainingRequests:limit,finalAnswerRequired:false,savedProgress:{untrustedContent:true,text:expect.stringContaining('One final test remains')}})
+    expect(packet.transcript[0].content).toBe(request.userContent)
+    expect(instructions).toContain('Do not replay completed edits or commands')
+    resumeRequested=true
+    await resumeGate
+    return JSON.stringify({tool:'test_fixture',arguments:{path:'fixture-1.ts'}})
+   }
+   return JSON.stringify({answer:'Implementation finished after confirming the saved changes',finished:true})
+  }})}
+ })
+ const result=observe(service.start('owner',input))
+ try{
+  await vi.waitFor(()=>expect(resumeRequested).toBe(true))
+  const before=service.status('owner',input.sessionId)!
+  expect(before).toMatchObject({conversationId:input.conversationId,status:'running',collaboration:{phase:'proposals',implementationResumed:true},participants:[{status:'running'},{status:'completed'}]})
+  expect(service.journal('owner',input.sessionId,'a')?.markdown).toContain('One final test remains')
+  releaseResume()
+  expect((await result).error).toBeNull()
+  const after=service.status('owner',input.sessionId)!
+  expect(after).toMatchObject({conversationId:input.conversationId,status:'completed',collaboration:{phase:'finished',stages:expect.arrayContaining([{id:'final',participantId:'a',modelName:'a-model',status:'completed',text:combined,verified:false}])},participants:before.participants.map(p=>({id:p.id,runId:p.runId,status:'completed'}))})
+  expect(service.tree('owner',input.conversationId).nodes).toEqual(expect.arrayContaining([expect.objectContaining({kind:'response',conversationId:input.conversationId,parentId:'shared-task:'+input.sessionId,text:combined})]))
+  expect(f.generate).toHaveBeenCalledTimes(5)
+  expect(invoke.mock.calls.filter(([tool])=>tool==='edit_file')).toHaveLength(1)
+  expect(invoke).toHaveBeenCalledTimes(limit)
+ }finally{releaseResume();service.stop('owner',input.sessionId);await result;f.cleanup()}
+})
+
 it('finishes review and synthesis after a long implementation using fresh stage deadlines',async()=>{
  const f=fixture(),minute=60_000,started=Date.now()
  let now=started
@@ -89,9 +149,10 @@ it('finishes review and synthesis after a long implementation using fresh stage 
  const result=observe(service.start('owner',input))
  try{
   await count(f,2)
-  expect(f.packets[0].hadronToolSession.deadlineAt).toBe(started+60*minute)
-  expect(service.status('owner',input.sessionId)?.limits.deadlineMs).toBe(75*minute)
-  now=started+59*minute
+  expect(f.packets[0].hadronToolSession.deadlineAt).toBe(started+90*minute)
+  expect(f.packets[1].hadronToolSession.deadlineAt).toBe(started+60*minute)
+  expect(service.status('owner',input.sessionId)?.limits.deadlineMs).toBe(105*minute)
+  now=started+89*minute
   f.pending[0]('Implementation done');f.pending[1]('Initial assessment')
   await count(f,4)
   expect(f.packets.slice(2,4).map(request=>request.hadronToolSession.deadlineAt)).toEqual([now+10*minute,now+10*minute])

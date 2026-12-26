@@ -46,6 +46,7 @@ export interface ProposalSessionStatus {
     evidence?: VerificationEvidence
     toolActivity?: Array<{ time: string; tool: string; state: string }>
     folderAccess?: boolean
+    implementationResumed?: true
     researchLimited?: boolean
     folderActivity?: Array<{ time: string; tool: string; state: string }>
     stages: Array<{ id: string; participantId: string; modelName: string; status: string; text: string; verified: false }>

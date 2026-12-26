@@ -1,9 +1,10 @@
 import fs from 'node:fs'
+import {createHash} from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 vi.mock('../keytarSecrets.js',()=>({hasBraveApiKey:vi.fn(async()=>false),getBraveApiKey:vi.fn(async()=>null)}))
-import {createHadronToolSession,readHadronToolActivity} from '../hadronTools/toolSession.js'
+import {createHadronToolSession,readHadronToolActivity,recordHadronToolActivity,SHARED_CODING_ACTIVITY_BYTES} from '../hadronTools/toolSession.js'
 import {withWebResearch} from '../hadronTools/webResearch.js'
 import {ProjectReadHost} from '../hadronTools/projectRead.js'
 import {ProjectAgentHost} from '../hadronTools/projectAgent.js'
@@ -22,6 +23,16 @@ function web(){
  return createHadronToolSession({root:path.join(root,'tools'),owner:'owner',job:'job',mode:'web',read:async url=>({url:String(url),contentType:'text/html',body:'<title>Source</title><p>Public evidence</p>'})})
 }
 const search=()=>vi.fn(async(query:string)=>({success:true,query,provider:'Claude',summary:'Current public findings.',results:[{title:'Source',url:'https://example.com/',description:'Evidence'}]}))
+it('keeps shared coding activity readable beyond the ordinary journal capacity',()=>{
+ const events={time:'2026-12-26T16:00:00.000Z',tool:'proposal_a:powershell',state:'completed'}
+ const key=createHash('sha256').update('owner:job').digest('hex')
+ const logFile=path.join(root,'job-logs',key+'.jsonl')
+ fs.mkdirSync(path.dirname(logFile))
+ fs.writeFileSync(logFile,(JSON.stringify(events)+'\n').repeat(600))
+ expect(()=>readHadronToolActivity(root,'owner','job')).toThrow('Invalid tool activity record')
+ recordHadronToolActivity(root,'owner','job','review_a:project_read','completed',SHARED_CODING_ACTIVITY_BYTES)
+ expect(readHadronToolActivity(root,'owner','job',SHARED_CODING_ACTIVITY_BYTES).at(-1)).toMatchObject({tool:'review_a:project_read',state:'completed'})
+})
 it('searches through the signed-in provider without a Brave key or selected folder and records actual receipts',async()=>{
  const session=web(),provider=search();session.bindWebSearch!(provider)
  const answer=await runHadronToolConversation({session,task:'Search online',signal:signal(),generate:vi.fn().mockResolvedValueOnce('{"tool":"web_search","arguments":{"query":"public query"}}').mockResolvedValueOnce('{"answer":"Found https://example.com/"}')})

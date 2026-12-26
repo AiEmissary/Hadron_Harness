@@ -10,17 +10,23 @@ import {HADRON_ANIMATION_OUTPUT_CONTRACT,WORKSPACE_ANIMATION_INSTRUCTION,validat
 import {SKILLS} from '../../scripts/animation/skills/skills.mjs'
 
 export type HadronToolMode = 'web' | 'build'
+const DEFAULT_ACTIVITY_BYTES = 40_000
+/** Two shared implementation passes plus the partner and review operations. */
+export const SHARED_CODING_ACTIVITY_BYTES = 128_000
 /** Metadata only: file contents and paths never enter the tool activity journal. */
-export function recordHadronToolActivity(root:string,owner:string,job:string,tool:string,state:'started'|'completed'|'failed'|'cancelled'):void{
+export function recordHadronToolActivity(root:string,owner:string,job:string,tool:string,state:'started'|'completed'|'failed'|'cancelled',maxBytes=DEFAULT_ACTIVITY_BYTES):void{
   const directory=path.join(root,'job-logs'),file=path.join(directory,createHash('sha256').update(owner+':'+job).digest('hex')+'.jsonl')
   fs.mkdirSync(directory,{recursive:true})
-  if(fs.lstatSync(root).isSymbolicLink()||fs.lstatSync(directory).isSymbolicLink()||(fs.existsSync(file)&&(fs.lstatSync(file).isSymbolicLink()||fs.statSync(file).size>40000)))throw Error('Invalid tool activity journal')
-  fs.appendFileSync(file,JSON.stringify({time:new Date().toISOString(),tool:tool.slice(0,80),state})+'\n',{flush:true,mode:0o600})
+  const record=JSON.stringify({time:new Date().toISOString(),tool:tool.slice(0,80),state})+'\n'
+  const existing=fs.existsSync(file)?fs.lstatSync(file):undefined
+  if(fs.lstatSync(root).isSymbolicLink()||fs.lstatSync(directory).isSymbolicLink()||existing&&(!existing.isFile()||existing.size+Buffer.byteLength(record)>maxBytes))throw Error('Invalid tool activity journal')
+  fs.appendFileSync(file,record,{flush:true,mode:0o600})
 }
-export function readHadronToolActivity(root: string, owner: string, job: string): Array<{ time: string; tool: string; state: string }> {
+export function readHadronToolActivity(root: string, owner: string, job: string, maxBytes=DEFAULT_ACTIVITY_BYTES): Array<{ time: string; tool: string; state: string }> {
   const file = path.join(root, 'job-logs', createHash('sha256').update(owner + ':' + job).digest('hex') + '.jsonl')
   if (!fs.existsSync(file)) return []
-  if (fs.lstatSync(path.dirname(file)).isSymbolicLink() || fs.lstatSync(file).isSymbolicLink() || fs.statSync(file).size > 40000) throw new Error('Invalid tool activity record')
+  const stat=fs.lstatSync(file)
+  if (fs.lstatSync(path.dirname(file)).isSymbolicLink() || !stat.isFile() || stat.size > maxBytes) throw new Error('Invalid tool activity record')
   const text = fs.readFileSync(file, 'utf8'), lines = text.split('\n')
   if (!text.endsWith('\n')) lines.pop() // A torn final append is unconfirmed, never replayed.
   return lines.filter(Boolean).map(line => {

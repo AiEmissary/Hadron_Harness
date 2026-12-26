@@ -8,7 +8,7 @@ import {helperHost} from '../hadronTools/helperHost.js'
 import { registerIndependentJobsRoutes } from './routes/independentJobsRoutes.js'
 import { hostedChatModels, isHostedChatProvider } from '../../../../shared/hadronProviders.js'
 import { IndependentJobService } from './services/collaboration/independentJobService.js'
-import { createHadronToolSession, readHadronToolActivity, recordHadronToolActivity } from '../hadronTools/toolSession.js'
+import { createHadronToolSession, readHadronToolActivity, recordHadronToolActivity, SHARED_CODING_ACTIVITY_BYTES } from '../hadronTools/toolSession.js'
 import {withWebResearch} from '../hadronTools/webResearch.js'
 import { projectReadHost } from '../hadronTools/projectRead.js'
 import {projectAgentHost} from '../hadronTools/projectAgent.js'
@@ -538,10 +538,10 @@ export function registerHeadlessServerRoutes(app: Express, deps: HeadlessServerR
       if(input.projectMode==='agent')return withWebResearch(web,projectAgentHost.session({owner,workspace:input.conversationId,slot:'shared',grantId:input.projectGrantId!,conversationId:input.conversationId,anchorMessageId:input.anchorMessageId,
         readOnly:stage!=='proposal_a',
         definitions:resolveDefaultInferenceTools(),execute:executeToolViaOrchestrator,authorize,
-        activity:(tool,state)=>recordHadronToolActivity(root,owner,input.sessionId+':folder',stage+':'+tool,state)}))
+        activity:(tool,state)=>recordHadronToolActivity(root,owner,input.sessionId+':folder',stage+':'+tool,state,SHARED_CODING_ACTIVITY_BYTES)}))
       return withWebResearch(web,projectReadHost.session(owner,input.projectGrantId!,input.conversationId,'shared',authorize,(tool,state)=>recordHadronToolActivity(root,owner,input.sessionId+':folder',stage+':'+tool,state)))
     })(),input.documents),
-    projectActivity:(owner,input)=>process.env.HADRON_TOOLS_LIBRARY?readHadronToolActivity(process.env.HADRON_TOOLS_LIBRARY,owner,input.sessionId+':folder'):[],
+    projectActivity:(owner,input)=>process.env.HADRON_TOOLS_LIBRARY?readHadronToolActivity(process.env.HADRON_TOOLS_LIBRARY,owner,input.sessionId+':folder',input.projectMode==='agent'?SHARED_CODING_ACTIVITY_BYTES:undefined):[],
     verificationSession: (owner, input, onEvidence, authorize, onCheckAttempt) => {
       const root = process.env.HADRON_TOOLS_LIBRARY
       if (!root) throw new Error('Hadron tool root is unavailable')

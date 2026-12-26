@@ -154,6 +154,40 @@ it('can finish an admitted coding stage after the old 100-request ceiling',async
  expect(current.outcome?.incompleteReason).toBeUndefined()
 })
 
+it('opens just one continuation and never executes either final-only tool request',async()=>{
+ const checkpoint=vi.fn(),current=session({maxRequests:2,deadlineAt:Date.now()+300_000,onRequestLimitContinuation:checkpoint})
+ const generate=vi.fn(async(raw:string)=>{
+  const packet=JSON.parse(raw)
+  if(packet.finalAnswerRequired)return JSON.stringify({tool:'edit_file',arguments:{path:'must-not-run.ts'}})
+  return JSON.stringify({tool:'read_file',arguments:{path:packet.savedProgress?'remaining.ts':'original.ts'}})
+ })
+ expect(await runHadronToolConversation({session:current,task:'Repair and verify',signal:controller(),generate})).toContain('before a final answer was produced')
+ expect(checkpoint).toHaveBeenCalledOnce()
+ expect(generate).toHaveBeenCalledTimes(4)
+ expect(current.invoke).toHaveBeenCalledTimes(2)
+ expect(current.invoke).not.toHaveBeenCalledWith('edit_file',expect.anything(),expect.anything())
+ expect(current.outcome?.incompleteReason).toBe('request_limit')
+})
+
+it('does not resume an explicitly blocked coding stage at the request limit',async()=>{
+ const checkpoint=vi.fn(),current=session({maxRequests:2,deadlineAt:Date.now()+300_000,onRequestLimitContinuation:checkpoint})
+ const generate=vi.fn().mockResolvedValueOnce('{"tool":"read_file","arguments":{"path":"fixture.ts"}}')
+  .mockResolvedValueOnce('{"answer":"Tests require the missing fixture.","finished":false,"blocked":true,"blocker":"The fixture is unavailable."}')
+ expect(await runHadronToolConversation({session:current,task:'Verify',signal:controller(),generate})).toContain('The fixture is unavailable.')
+ expect(checkpoint).not.toHaveBeenCalled()
+ expect(generate).toHaveBeenCalledTimes(2)
+ expect(current.outcome).toMatchObject({kind:'needs_user'})
+})
+
+it('honours Stop at the checkpoint before sending any continuation request',async()=>{
+ const stop=new AbortController(),current=session({maxRequests:2,deadlineAt:Date.now()+300_000,onRequestLimitContinuation:()=>stop.abort()})
+ const generate=vi.fn().mockResolvedValueOnce('{"tool":"read_file","arguments":{"path":"fixture.ts"}}')
+  .mockResolvedValueOnce('{"answer":"A test is still pending.","finished":false}')
+ await expect(runHadronToolConversation({session:current,task:'Verify',signal:stop.signal,generate})).rejects.toThrow()
+ expect(generate).toHaveBeenCalledTimes(2)
+ expect(current.invoke).toHaveBeenCalledOnce()
+})
+
 it.each(['read-only','agent without a deadline'])('rejects an extended coding budget for %s',async mode=>{
  const generate=vi.fn(),current=admitHadronToolSession({...(mode==='read-only'?{readsDocuments:true as const}:{execution:'agent' as const}),
   maxRequests:HADRON_SHARED_AGENT_TOOL_REQUESTS,instructions:'Fixture',invoke:vi.fn()})

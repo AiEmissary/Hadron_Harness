@@ -34,6 +34,7 @@ export function createCollaborationClient(getCapability: () => Promise<string>) 
       const workflow = status.collaboration
       const verifying = workflow?.maxRequests === 13
       if(workflow?.researchLimited!==undefined&&typeof workflow.researchLimited!=='boolean')throw Error('Unsupported research-limit state')
+      if(workflow?.implementationResumed!==undefined&&workflow.implementationResumed!==true)throw Error('Unsupported implementation continuation state')
       const stages = verifying ? ['review_a', 'review_b', 'verification', 'final'] : ['review_a', 'review_b', 'final']
       if(workflow?.folderAccess!==undefined&&(workflow.folderAccess!==true||!Array.isArray(workflow.folderActivity)||workflow.folderActivity.length>200||workflow.folderActivity.some((item:any)=>!item||typeof item.time!=='string'||typeof item.tool!=='string'||item.tool.length>80||!['started','completed','failed','cancelled'].includes(item.state))))throw Error('Unsupported folder activity')
       if (!workflow || !['proposals', 'reviews', ...(verifying ? ['verification'] : []), 'synthesis', 'finished'].includes(workflow.phase) || ![5,13].includes(workflow.maxRequests) ||

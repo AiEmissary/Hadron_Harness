@@ -18,9 +18,10 @@ import {hadronAgentOutcomeFailure,hadronOutcomeNeedsUser,HADRON_READ_ONLY_UNFINI
 
 const MAX_SHARED_DEADLINE_MS = 600_000
 const IMPLEMENTATION_WINDOW_MS = 60 * 60_000
+const IMPLEMENTATION_CONTINUATION_ALLOWANCE_MS = 30 * 60_000
 const REVIEW_WINDOW_MS = 10 * 60_000
 const SYNTHESIS_WINDOW_MS = 5 * 60_000
-const AGENT_COLLABORATION_DEADLINE_MS = IMPLEMENTATION_WINDOW_MS + REVIEW_WINDOW_MS + SYNTHESIS_WINDOW_MS
+const AGENT_COLLABORATION_DEADLINE_MS = IMPLEMENTATION_WINDOW_MS + IMPLEMENTATION_CONTINUATION_ALLOWANCE_MS + REVIEW_WINDOW_MS + SYNTHESIS_WINDOW_MS
 
 export interface ProposalSessionDeps {
   sessions: CollaborationRepo
@@ -51,7 +52,7 @@ export class ProposalAccessDenied extends Error {
 
 /** Durable proposal admission, with explicit opt-in to bounded review and synthesis. */
 export class ProposalSessionService {
-  private readonly active = new Map<string, { ownerId: string; spike: ProposalSpike; review?: CollaborationReview; promise: Promise<ProposalCheckpoint[]> }>()
+  private readonly active = new Map<string, { ownerId: string; spike: ProposalSpike; review?: CollaborationReview; promise: Promise<ProposalCheckpoint[]>; implementationCheckpoint?: string }>()
   private readonly journalErrors = new Set<string>()
   constructor(private readonly deps: ProposalSessionDeps) {}
   refreshJournals(ownerId: string, sessionId: string): void {
@@ -65,9 +66,10 @@ export class ProposalSessionService {
       const selection = config.participants.find((item: any) => item.id === participant.participant_id)
       const run = participant.run_id ? this.deps.runs.getRunById(participant.run_id) : null
       const progress = participant.stream_id ? this.deps.visibleProgress?.(participant.stream_id) : undefined
+      const implementationCheckpoint = participant.participant_id === 'a' ? this.active.get(sessionId)?.implementationCheckpoint : undefined
       this.deps.journal.checkpoint({ ownerId, jobId: sessionId, participantId: participant.participant_id, task: config.task, context: config.continuationSnapshot?.context ?? config.context,
         provider: selection.provider, modelName: selection.modelName, status: `${row.status} / ${run?.status ?? participant.status}`,
-        revision: row.revision, runId: participant.run_id,...(config.projectGrantId?{toolMode:config.projectMode==='agent'&&participant.participant_id==='a'?'agent' as const:'project' as const}:this.deps.researchSession?{toolMode:'web' as const}:{}), text: run?.final_response || (progress?.text ? `${progress.truncated ? '[Retained stream excerpt; earlier text may be missing.]\n' : ''}${progress.text}` : '') })
+        revision: row.revision, runId: participant.run_id,...(config.projectGrantId?{toolMode:config.projectMode==='agent'&&participant.participant_id==='a'?'agent' as const:'project' as const}:this.deps.researchSession?{toolMode:'web' as const}:{}), text: run?.final_response || implementationCheckpoint || (progress?.text ? `${progress.truncated ? '[Retained stream excerpt; earlier text may be missing.]\n' : ''}${progress.text}` : '') })
     }
     const workflow = this.deps.sessions.workflow(sessionId, ownerId)
     if (workflow) for (const stage of this.deps.sessions.workflowRuns(sessionId, ownerId)) {
@@ -198,6 +200,7 @@ export class ProposalSessionService {
       artifacts: (JSON.parse(row.checkpoints_json ?? '[]') as ProposalCheckpoint[]).map(checkpoint =>
         ({ ...checkpoint, kind: 'proposal', verified: false })), error: implementationLimit??(researchFailure?`Agent ${researchFailure.participant_id.toUpperCase()} reached Hadron’s research limit before returning a final answer. The collaboration stopped before review. Saved folder activity and job logs remain available; this is not a sign-in or folder-permission error.`:participantFailure??deadlineFailure??legacyFailure??workflow?.error??row.error),
       ...(workflow ? { collaboration: { phase: workflow.phase === 'reviews' && this.deps.sessions.workflowRuns(sessionId, ownerId).some(stage => stage.stage_id === 'verification' && stage.run_id) ? 'verification' as const : workflow.phase, maxRequests: input.workflow === 'review_verify_and_synthesis' ? 13 as const : 5 as const,
+        ...(workflow.phase==='proposals'&&this.active.get(sessionId)?.implementationCheckpoint?{implementationResumed:true as const}:{}),
         researchLimited:[...participants.map(item=>item.run_id),...this.deps.sessions.workflowRuns(sessionId,ownerId).map(item=>item.run_id)].some(id=>id&&this.deps.runs.getRunById(id)?.final_response?.startsWith('### Partial research — limit reached')),
         ...(input.projectGrantId?{folderAccess:true,folderActivity:(this.deps.projectActivity?.(ownerId,input)??[]).slice(-200)}:{}),
         toolActivity: [...(this.deps.researchActivity?.(ownerId,input)??[]), ...(input.workflow === 'review_verify_and_synthesis' ? this.deps.verificationActivity?.(ownerId,input)??[] : [])].slice(-200),
@@ -301,7 +304,18 @@ export class ProposalSessionService {
         // Only Agent A in coding mode implements. Every other stage (all stages of a read-only run) is an assessment:
         // reporting that the overall request still needs edits is a valid finished assessment, not a failed participant.
         const implementer=input.projectMode==='agent'&&participantId==='a'
-        return session?withHadronToolDeadline(implementer?session:withHadronAssessment(session),deadlineAt):undefined
+        if(!session)return undefined
+        const participantDeadline=separateWindows&&!implementer?deadlineAt-IMPLEMENTATION_CONTINUATION_ALLOWANCE_MS:deadlineAt
+        const scoped=withHadronToolDeadline(implementer?session:withHadronAssessment(session),participantDeadline)
+        if(implementer&&scoped.execution==='agent')scoped.onRequestLimitContinuation=text=>{
+          authorize()
+          validateAnchor()
+          const active=this.active.get(input.sessionId)
+          if(!active)throw Error('Collaboration session is not active')
+          active.implementationCheckpoint='Agent A resumed after reaching the tool-request limit. Saved progress at the boundary follows.\n\n'+text
+          this.refreshJournals(ownerId,input.sessionId)
+        }
+        return scoped
       },
       validateAnchor: () => { this.deps.sessions.assertRunning(input.sessionId, ownerId); validateAnchor() },
       onPrepared: (participantId, child) => {
@@ -317,7 +331,7 @@ export class ProposalSessionService {
           () => publishProposalCheckpoints(this.deps, snapshot, proposals)) as ProposalCheckpoint[]
       },
     }, executionInput)
-    beginWindow(separateWindows ? IMPLEMENTATION_WINDOW_MS : deadlineMs)
+    beginWindow(separateWindows ? IMPLEMENTATION_WINDOW_MS + IMPLEMENTATION_CONTINUATION_ALLOWANCE_MS : deadlineMs)
     const journalTimer = this.deps.journal ? setInterval(() => this.refreshJournals(ownerId, input.sessionId), 5000) : undefined
     const promise = spike.start().then(async checkpoints => {
       if (review) {
