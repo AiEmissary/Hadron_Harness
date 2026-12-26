@@ -87,6 +87,22 @@ it.each(['stream_ended','invalid_stream','frame_limit','text_limit','context_lim
  }finally{f.service.stop('owner',f.input.sessionId);f.close()}
 })
 
+it.each([false, true])('reports a temporary ChatGPT HTTP 429 in a shared job (wrapped: %s)', async wrapped => {
+  const f = fixture()
+  const providerError = 'Hadron ChatGPT temporarily unavailable [upstream_http_429]'
+  const message = wrapped ? hadronIncompleteMessage({incompleteReason:'agent_incomplete',kind:'request_failed',detail:providerError}) : providerError
+  f.generate.mockRejectedValueOnce(new Error(message))
+  try {
+    expect((await observe(f.service.start('owner', {...f.input, workflow:'review_and_synthesis'}))).error).toBeTruthy()
+    const requestCount = f.generate.mock.calls.length
+    const status = f.service.status('owner', f.input.sessionId)!
+    expect(status).toMatchObject({status:'failed',collaboration:{phase:'proposals'}})
+    expect(status.error).toContain('ChatGPT returned a temporary rate limit (HTTP 429).')
+    expect(status.error).not.toContain('upstream_http_429')
+    expect(f.generate).toHaveBeenCalledTimes(requestCount)
+  } finally { f.service.stop('owner', f.input.sessionId); f.close() }
+})
+
 it('writes separate collaboration participant logs and requires current owner access to read them', async () => {
   const f = fixture(), directory = mkdtempSync(path.join(os.tmpdir(), 'hadron-proposal-logs-'))
   const service = new ProposalSessionService({ ...f.dependencies, journal: new AgentJobJournal(directory) })

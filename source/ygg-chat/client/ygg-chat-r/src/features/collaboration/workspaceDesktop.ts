@@ -15,7 +15,7 @@ import type {WorkspaceRunTransport,WorkspaceRunRequest} from './workspaceRunner'
 import type {SelectionProject} from '../../components/UnifiedWorkspace/WorkspaceDestination'
 import {continuousHistoryChat,projectHistoryChat} from './workspaceHistory'
 import {registerWorkspaceMoveOwner} from './workspaceMove'
-import {watchWorkspaceCompletions} from './workspaceCompletionAlerts'
+import {watchWorkspaceCompletions,completionAlertMode,prepareHadronVoice} from './workspaceCompletionAlerts'
 import {workspaceModelPreferences} from './workspaceModelPreferences'
 
 export async function historyChatId(owner:string,kind:string,id:string){
@@ -94,6 +94,7 @@ export class DesktopWorkspaceRuntime {
     if(folderRequired){await this.restoreFolder(id);if(!this.session.getSnapshot().state.chats[id]?.folder)throw Error('The saved folder is unavailable. Attach it again before continuing.')}
    }})
    this.detachAlerts=watchWorkspaceCompletions(this.session)
+   if(completionAlertMode()==='voice')prepareHadronVoice()
    this.actions=new WorkspaceActions({session:this.session,persistence:this.persistence,api:this.native.workspaceArchive,load:async destination=>{
     const metadata=await this.loader.conversation(destination)
     if(metadata.user_id!==this.owner||!metadata.project_id)throw Error('Choose one of your saved chats')

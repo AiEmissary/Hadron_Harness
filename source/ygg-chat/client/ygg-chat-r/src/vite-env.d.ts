@@ -23,6 +23,7 @@ interface ImportMeta {
 // Electron API types (available when running in Electron)
 interface ElectronAPI {
   animation:import('../../../shared/hadronAnimation').AnimationApi
+  hadronVoice?:{status():Promise<import('../electron/hadronAndromedaVoice').AndromedaVoiceStatus>;prepare():Promise<import('../electron/hadronAndromedaVoice').AndromedaVoiceStatus>;clip(text:string):Promise<Uint8Array|null>}
   completionAlerts:{notify(input:import('../../../shared/hadronCompletion').CompletionAlert,mode:'ping'|'voice'):Promise<boolean>;ping():Promise<void>;onOpen(callback:(input:{projectId:string;chatId:string})=>void):()=>void}
   chatArchive:{export:()=>Promise<{cancelled:boolean;projects?:number;chats?:number;messages?:number;alreadyImported?:boolean}>;import:()=>Promise<{cancelled:boolean;projects?:number;chats?:number;messages?:number;alreadyImported?:boolean}>}
   workspaceArchive:{

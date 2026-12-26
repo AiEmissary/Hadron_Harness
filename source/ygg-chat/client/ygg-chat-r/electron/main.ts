@@ -1,7 +1,8 @@
 import './hadronBootstrap.js'
 import {hadronDiagnosticDirectory,hadronIsolatedTestProfile} from './hadronBootstrap.js'
 // Keep these first: hadronBootstrap pins the private Hadron profile before any other module loads.
-import {completionAlertText,type CompletionAlert} from '../../../shared/hadronCompletion.js'
+import {completionAlertText,isCompletionReason,type CompletionAlert} from '../../../shared/hadronCompletion.js'
+import {AndromedaVoice} from './hadronAndromedaVoice.js'
 import {RememberedFolders} from '../server/hadronTools/rememberedFolders.js'
 import {workspaceArchiveHost} from '../server/hadronTools/workspaceArchive.js'
 import {HadronAnimationHost} from './hadronAnimationHost.js'
@@ -1587,7 +1588,8 @@ const announcedCompletions=new Set<string>(),completionNotices=new Set<Notificat
 authHandle('completion-alert:ping',()=>{projectDraftOwner();shell.beep()})
 authHandle('completion-alert:notify',(_event,input:CompletionAlert,mode:'ping'|'voice')=>{
  const owner=projectDraftOwner()
- if(!input||typeof input!=='object'||!['a','b','both'].includes(input.agent)||!['completed','failed','stopped','needs_input'].includes(input.outcome)||!['ping','voice'].includes(mode)||[input.id,input.projectId,input.chatId].some(value=>typeof value!=='string'||!value||value.length>160))throw Error('Invalid completion alert')
+ if(!input||typeof input!=='object'||!['a','b','both'].includes(input.agent)||!['completed','failed','stopped','needs_input'].includes(input.outcome)||!['ping','voice'].includes(mode)||[input.id,input.projectId,input.chatId].some(value=>typeof value!=='string'||!value||value.length>160)||
+  input.reason!==undefined&&!isCompletionReason(input.reason)||input.detail!==undefined&&(typeof input.detail!=='string'||input.detail.length>600))throw Error('Invalid completion alert')
  const target=mainWindow;if(!target||target.isDestroyed())return false
  const key=owner+':'+input.chatId+':'+input.id
  if(announcedCompletions.has(key))return false
@@ -1604,6 +1606,13 @@ authHandle('completion-alert:notify',(_event,input:CompletionAlert,mode:'ping'|'
  }
  return true
 })
+
+let andromedaVoice:AndromedaVoice|undefined
+const hadronVoice=()=>andromedaVoice??=new AndromedaVoice(path.join(app.getPath('userData'),'andromeda-voice'),(event,detail)=>console.log('[hadron-voice]',event,detail??''))
+authHandle('hadron-voice:status',()=>{projectDraftOwner();return hadronVoice().status()})
+authHandle('hadron-voice:prepare',()=>{projectDraftOwner();void hadronVoice().prepare();return hadronVoice().status()})
+authHandle('hadron-voice:clip',(_event,text:string)=>{projectDraftOwner();return hadronVoice().clip(text)})
+app.on('will-quit',()=>andromedaVoice?.close())
 
 authHandle('hadron:setup',()=>{projectDraftOwner();return hadronSetupReport(app.isPackaged?process.resourcesPath:path.resolve(__dirname,'..'),app.isPackaged,app.getVersion())})
 

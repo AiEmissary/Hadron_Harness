@@ -44,11 +44,12 @@ app.whenReady().then(async()=>{let win;const report={success:false,realProviderR
  const run=code=>win.webContents.executeJavaScript(code).catch(error=>{throw Error(code+' — '+error.message)}),wait=async code=>{for(let i=0;i<120;i++){if(await run('Boolean('+code+')'))return;await new Promise(resolve=>setTimeout(resolve,25))}throw Error('Timed out: '+code)};
  await wait('document.querySelector(".hadron-v2-send")&&!document.querySelector(".hadron-v2-send").disabled');
  await run('document.querySelector(".hadron-v2-send").click()');await wait('document.querySelector(".hadron-v2-working")');
+ report.acknowledgementVisible=await run('document.querySelector(".hadron-v2-message-text .hadron-v2-hint")?.textContent==="Got it. I am on it."');
  await run('fixtureFail()');await wait('document.querySelector(".hadron-v2-not-finished")');
  report.failureLabelVisible=await run('document.querySelector(".hadron-v2-not-finished").textContent==="Time limit reached"&&document.querySelector(".hadron-v2-not-finished").getBoundingClientRect().width>0');
  report.failureTreeLabel=await run('Array.from(document.querySelectorAll(".hadron-v2-tree-node")).some(node=>node.getAttribute("aria-label").includes("Time limit reached"))');
  report.explicitFollowUp=await run('Array.from(document.querySelectorAll(".hadron-v2-message .hadron-v2-hint")).some(node=>node.textContent.includes("Should I continue?"))');
- report.failureNotification=await run('fixtureAlerts.length===1&&fixtureAlerts[0].outcome==="failed"&&fixtureAlerts[0].title.includes("Not finished")&&fixtureAlerts[0].speech==="Not finished."');
+ report.failureNotification=await run('fixtureAlerts.length===1&&fixtureAlerts[0].outcome==="failed"&&fixtureAlerts[0].title==="Agent A · Not finished: Time limit reached"&&fixtureAlerts[0].speech==="Not finished. The time limit was reached."');
  await run('fixtureDraft()');await wait('!document.querySelector(".hadron-v2-send").disabled');
  await run('document.querySelector(".hadron-v2-send").click()');await wait('document.querySelector("button[aria-label=Stop]")');
  await run('document.querySelector("button[aria-label=Stop]").click()');
@@ -58,7 +59,7 @@ app.whenReady().then(async()=>{let win;const report={success:false,realProviderR
  await new Promise(resolve=>setTimeout(resolve,200));
  fs.writeFileSync(path.join(__dirname,'not-finished.png'),(await win.webContents.capturePage()).toPNG());
  await run('fixtureLegacy()');await wait('document.querySelector(".hadron-v2-not-finished")');
- report.historicalPartialLabel=await run('document.querySelector(".hadron-v2-not-finished").textContent==="Reply ended early"&&fixtureAlerts.length===2');
+ report.historicalPartialLabel=await run('document.querySelector(".hadron-v2-not-finished").textContent==="Request or context limit reached"&&fixtureAlerts.length===2');
  await run('Array.from(document.querySelectorAll("button")).find(button=>button.textContent==="How to use Hadron").click()');await wait('document.querySelector("dialog[open]")');
  report.helpUpdated=await run('(()=>{const headings=Array.from(document.querySelectorAll("dialog h2")).map(node=>node.textContent);return ["Job endings and notifications","Continuous conversation and debate","Long jobs and condensed evidence","Folder access and built-in tools","Providers and models","Explore the tree"].every(title=>headings.includes(title))&&document.querySelector("dialog").textContent.includes("JPEG")})()');
  report.helpScrollable=await run('(()=>{const d=document.querySelector("dialog[open]");return d.scrollHeight>d.clientHeight&&getComputedStyle(d).overflowY==="auto"})()');

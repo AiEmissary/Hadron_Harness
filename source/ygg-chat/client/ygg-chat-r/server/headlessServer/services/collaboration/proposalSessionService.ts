@@ -154,7 +154,9 @@ export class ProposalSessionService {
     const failedRun=failedParticipant?.run_id?this.deps.runs.getRunById(failedParticipant.run_id):null
     const failedRunError=failedRun?.error??''
     const workIncomplete=hadronAgentOutcomeFailure(failedRunError)
-    const failureReason=workIncomplete??hadronTimeFailure(failedRunError,failedRun?.created_at,failedRun?.updated_at)??Object.values(failedSelection?.provider==='claudecode'?CLAUDE_FAILURE_REASONS:CODEX_FAILURE_REASONS).find(reason=>failedRunError.startsWith(reason))
+    const chatgptRateLimit=failedSelection?.provider==='openaichatgpt'&&failedRunError.includes('Hadron ChatGPT temporarily unavailable [upstream_http_429]')
+      ? 'ChatGPT returned a temporary rate limit (HTTP 429).' : undefined
+    const failureReason=chatgptRateLimit??workIncomplete??hadronTimeFailure(failedRunError,failedRun?.created_at,failedRun?.updated_at)??Object.values(failedSelection?.provider==='claudecode'?CLAUDE_FAILURE_REASONS:CODEX_FAILURE_REASONS).find(reason=>failedRunError.startsWith(reason))
     const failedPhase=failedStage?.stage_id.startsWith('review_')?'review':failedStage?.stage_id==='verification'?'verification':failedStage?.stage_id==='final'?'combined answer':'reply'
     const stoppedPeers=participants.filter(participant=>participant.participant_id!==failedParticipant?.participant_id&&participant.run_id&&this.deps.runs.getRunById(participant.run_id)?.status==='aborted')
     const needsUser=hadronOutcomeNeedsUser(workIncomplete)

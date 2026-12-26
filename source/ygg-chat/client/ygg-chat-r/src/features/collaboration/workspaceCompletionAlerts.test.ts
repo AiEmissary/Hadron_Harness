@@ -28,12 +28,12 @@ it('notifies for the original chat when the user has switched to another chat',(
 })
 it('stays quiet for loaded historical results but notifies when a live task is stopped',()=>{
  const f=fixture();f.session.dispatch({type:'job',chatId:'chat',id:'old',state:'unknown'});f.session.dispatch({type:'job',chatId:'chat',id:'old',state:'idle'})
- expect(f.notify).not.toHaveBeenCalled();f.start();f.finish('stopped');expect(f.notify).toHaveBeenCalledWith({id:'job',projectId:'project',chatId:'chat',agent:'a',outcome:'stopped'})
+ expect(f.notify).not.toHaveBeenCalled();f.start();f.finish('stopped');expect(f.notify).toHaveBeenCalledWith({id:'job',projectId:'project',chatId:'chat',agent:'a',outcome:'stopped',reason:'stopped'})
  expect(completionAlertText(f.notify.mock.calls[0][0]).title).toContain('Not finished')
 })
 it('announces failure as needing attention, never as successful completion',()=>{
  const f=fixture();f.start();f.finish('failed');const input=f.notify.mock.calls[0][0]
- expect(completionAlertText(input).speech).toBe('Not finished.')
+ expect(completionAlertText(input).speech).toBe('Not finished. Open Hadron for the reason.')
  expect(completionAlertText({...input,outcome:'completed'}).speech).toBe('I am done.')
  expect(completionAlertText({...input,outcome:'completed',agent:'both'}).speech).toBe('We are done.')
 })
@@ -96,4 +96,30 @@ it('does not announce an old running chat already present when the watcher attac
  session.dispatch({type:'job',chatId:'saved',id:'saved-job',state:'idle'})
  expect(notify).not.toHaveBeenCalled();expect(create).not.toHaveBeenCalled()
  expect(session.getSnapshot().state.chats.saved.draft).toBe('My unsent question')
+})
+
+it('says why a task stopped in the notification and the voice',()=>{
+ const f=fixture();f.start()
+ f.session.dispatch({type:'message',chatId:'chat',message:{id:'answer',parentId:null,role:'assistant',agent:'a',state:'failed',text:'Not finished — the task time limit was reached before a final answer. Saved work is available.'}})
+ f.session.dispatch({type:'job',chatId:'chat',id:'job',state:'idle'})
+ const input=f.notify.mock.calls[0][0];expect(input.reason).toBe('time_limit')
+ const text=completionAlertText(input)
+ expect(text.title).toBe('Agent A · Not finished: Time limit reached');expect(text.speech).toBe('Not finished. The time limit was reached.')
+ expect(text.body).toContain('time limit')
+})
+it('names a provider usage limit and a needed answer instead of a bare Not finished',()=>{
+ const base={id:'job',projectId:'p',chatId:'c',agent:'a' as const}
+ expect(completionAlertText({...base,outcome:'failed',reason:'usage_limit'}).speech).toBe('Not finished. The provider usage limit was reached.')
+ expect(completionAlertText({...base,outcome:'needs_input',detail:'Which folder?'}).body).toBe('Which folder?')
+ expect(completionAlertText({...base,agent:'both',outcome:'needs_input'}).speech).toBe('We need your answer before we can carry on.')
+})
+it('acknowledges a newly sent request once, straight away',async()=>{
+ const initial=blankWorkspaceChat('project','chat');initial.models={a:{provider:'openaichatgpt',modelName:'fixture-a'},b:{provider:'claudecode',modelName:'fixture-b'}}
+ let changed!:(event:import('./workspaceRunner').WorkspaceRunEvent)=>void
+ const session=new WorkspaceSession('project','chat',{create:(_request,callback)=>{changed=callback;return{start:async()=>{},stop:async()=>{},recover:async()=>{},dispose:()=>{}}}},(()=>{let n=0;return()=>++n===1?'job':`node-${n}`})(),initial);sessions.push(session)
+ const acknowledge=vi.fn();watchWorkspaceCompletions(session,vi.fn(),acknowledge)
+ session.dispatch({type:'draft',chatId:'chat',text:'Question'});await session.send()
+ expect(acknowledge).toHaveBeenCalledWith('a')
+ session.dispatch({type:'draft',chatId:'chat',text:'typing'})
+ expect(acknowledge).toHaveBeenCalledTimes(1);changed({text:'Result',state:'completed'})
 })

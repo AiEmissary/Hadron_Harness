@@ -1,6 +1,7 @@
 import {useEffect,useMemo,useRef,useState,type ClipboardEvent,type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
-import {isHadronIncompleteRecord,HADRON_JOB_TIME_LIMIT,HADRON_TIME_LIMIT,HADRON_NEEDS_USER_PREFIX,HADRON_COMPLETION_UNCONFIRMED,HADRON_LEGACY_AGENT_INCOMPLETE} from '../../../../../shared/hadronWorkOutcome'
+import {HADRON_NEEDS_USER_PREFIX} from '../../../../../shared/hadronWorkOutcome'
+import {hadronAcknowledgement,hadronStopLabel,hadronStopReason} from '../../../../../shared/hadronStopReason'
 import {ArrowDown,ArrowUp,Copy,GitBranch,MessageSquare,MoreHorizontal,Paperclip,Pencil,Share2,Square,Trash2,X} from 'lucide-react'
 import type {ParticipantOption} from '../../features/collaboration/setup'
 import {workspaceTranscriptPath,type WorkspaceChat,type WorkspaceMessage} from '../../features/collaboration/unifiedWorkspace'
@@ -30,15 +31,10 @@ export interface UnifiedChatSurfaceProps {
 }
 
 function replyEnding(message:WorkspaceMessage,detail?:string,visualFailed=false) {
- if(message.role!=='assistant'||message.state==='running')return
- if(message.state==='stopped')return {label:'Stopped'}
- if(message.state!=='failed'&&!isHadronIncompleteRecord(message.text)&&!visualFailed)return
- const startsWith=(prefix:string)=>message.text.startsWith(prefix)||detail?.startsWith(prefix)
- if(message.text.includes(HADRON_NEEDS_USER_PREFIX)||detail?.includes(HADRON_NEEDS_USER_PREFIX))return {label:'Waiting for your response'}
- if(startsWith(HADRON_JOB_TIME_LIMIT)||startsWith(HADRON_TIME_LIMIT))return {label:'Time limit reached',canContinue:true}
- if(startsWith(HADRON_COMPLETION_UNCONFIRMED))return {label:'Completion unconfirmed'}
- if(startsWith('Partly done')||startsWith(HADRON_LEGACY_AGENT_INCOMPLETE))return {label:'Work still pending',canContinue:true}
- return {label:message.origin?.kind==='shared'?'Collaboration ended early':'Reply ended early'}
+ const reason=hadronStopReason({role:message.role,state:message.state,text:message.text,error:detail,visualFailed})
+ if(!reason)return
+ const label=reason==='unknown'&&message.origin?.kind==='shared'?'Collaboration ended early — reason not reported':hadronStopLabel(reason)
+ return {label,reason,...(['time_limit','agent_incomplete','agent_stalled','read_only'].includes(reason)?{canContinue:true}:{})}
 }
 /** One transcript/composer/tree surface for all work types and permissions. */
 export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
@@ -237,7 +233,7 @@ export function UnifiedChatSurface(props:UnifiedChatSurfaceProps){
      </form>:<>
      {toolbar(message)}<small>{layout.points.get(message.id)!.author}</small>
      {message.images?.map(image=><img key={image.id} className='hadron-v2-attached-image' src={image.dataUrl} alt={image.name} title={image.name}/>)}
-     <div className='hadron-v2-message-text'>{message.text?(isHostedChatProvider(message.provider)?message.text:workspaceVisualText(message.text)):(message.state==='running'?'':message.state==='stopped'?'Stopped before a reply was produced.':'No answer text was returned.')}</div>
+     <div className='hadron-v2-message-text'>{message.text?(isHostedChatProvider(message.provider)?message.text:workspaceVisualText(message.text)):(message.state==='running'?<span className='hadron-v2-hint'>{hadronAcknowledgement(message.agent==='both'?'both':'a')}</span>:message.state==='stopped'?'Stopped before a reply was produced.':'No answer text was returned.')}</div>
      {message.role==='assistant'&&visualsFor(message).length>0&&<button className='hadron-v2-visual-link' onClick={()=>setVisualMessage(message.id)}>Open visual preview</button>}
      {message.reference&&<span className='hadron-v2-hint'>Copied snapshot{message.reference.state==='running'?' · captured while the source was working':''}</span>}
      {message.note&&<aside className='hadron-v2-message-note'>{message.note}</aside>}
