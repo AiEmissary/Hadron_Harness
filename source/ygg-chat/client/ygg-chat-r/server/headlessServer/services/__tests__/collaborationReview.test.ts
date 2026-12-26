@@ -77,8 +77,11 @@ it('propagates one absolute task deadline through both proposals and reviews wit
  }finally{service.stop('owner',f.input.sessionId);await result;f.cleanup()}
 })
 
-it('resumes Agent A after 200 requests, keeps Agent B’s original assessment, and publishes one combined reply in the same chat',async()=>{
+it.each(['200 requests','malformed replies'])('resumes Agent A after %s, keeps Agent B’s original assessment, and publishes one combined reply in the same chat',async scenario=>{
  const f=fixture(),limit=HADRON_SHARED_AGENT_TOOL_REQUESTS
+ const malformed=scenario==='malformed replies'
+ const boundary=malformed?3:limit
+ const evidence=malformed?'fixture-1.ts':'One final test remains'
  const invoke=vi.fn(async(_tool:string,args:any)=>({success:true,path:args.path}))
  const service=new ProposalSessionService({...f.deps,projectSession:(_owner,_input,stage)=>admitHadronToolSession({
   ...(stage==='proposal_a'?{execution:'agent' as const,requireCompletionStatus:true,maxRequests:limit}:{}),
@@ -98,21 +101,24 @@ it('resumes Agent A after 200 requests, keeps Agent B’s original assessment, a
    return {content:combined}
   }
   if(toolSession.execution!=='agent'){
-   expect(toolSession.onRequestLimitContinuation).toBeUndefined()
+   expect(toolSession.onImplementationResume).toBeUndefined()
    return {content:JSON.parse(request.userContent).kind===undefined?'Initial assessment from Agent B':'Read-only cross-review'}
   }
   return {content:await runHadronToolConversation({session:toolSession,task:request.userContent,signal:request.signal,generate:async(raw,instructions)=>{
    const packet=JSON.parse(raw)
    requests++
-   if(requests<limit)return JSON.stringify({tool:requests===1?'edit_file':'read_file',arguments:{path:'fixture-'+requests+'.ts'}})
-   if(requests===limit){
+   if(malformed && requests===2)return '{"tool":"powershell","arguments":{"command":"discard-me'
+   if(malformed && requests===3)return '{"tool":"powershell","arguments":null}'
+   if(requests<boundary)return JSON.stringify({tool:requests===1?'edit_file':'read_file',arguments:{path:'fixture-'+requests+'.ts'}})
+   if(requests===boundary){
     expect(packet.finalAnswerRequired).toBe(true)
     return JSON.stringify({answer:'Saved fixture edit completed. One final test remains.',finished:false})
    }
-   if(requests===limit+1){
-    expect(packet).toMatchObject({remainingRequests:limit,finalAnswerRequired:false,savedProgress:{untrustedContent:true,text:expect.stringContaining('One final test remains')}})
+   if(requests===boundary+1){
+    expect(packet).toMatchObject({remainingRequests:malformed?limit-boundary:limit,finalAnswerRequired:false,savedProgress:{untrustedContent:true,text:expect.stringContaining(evidence)}})
     expect(packet.transcript[0].content).toBe(request.userContent)
-    expect(instructions).toContain('Do not replay completed edits or commands')
+    expect(instructions).toContain(malformed?'HOST FORMAT RECOVERY':'Do not replay completed edits or commands')
+    expect(raw).not.toContain('discard-me')
     resumeRequested=true
     await resumeGate
     return JSON.stringify({tool:'test_fixture',arguments:{path:'fixture-1.ts'}})
@@ -125,7 +131,7 @@ it('resumes Agent A after 200 requests, keeps Agent B’s original assessment, a
   await vi.waitFor(()=>expect(resumeRequested).toBe(true))
   const before=service.status('owner',input.sessionId)!
   expect(before).toMatchObject({conversationId:input.conversationId,status:'running',collaboration:{phase:'proposals',implementationResumed:true},participants:[{status:'running'},{status:'completed'}]})
-  expect(service.journal('owner',input.sessionId,'a')?.markdown).toContain('One final test remains')
+  expect(service.journal('owner',input.sessionId,'a')?.markdown).toContain(evidence)
   releaseResume()
   expect((await result).error).toBeNull()
   const after=service.status('owner',input.sessionId)!
@@ -133,7 +139,7 @@ it('resumes Agent A after 200 requests, keeps Agent B’s original assessment, a
   expect(service.tree('owner',input.conversationId).nodes).toEqual(expect.arrayContaining([expect.objectContaining({kind:'response',conversationId:input.conversationId,parentId:'shared-task:'+input.sessionId,text:combined})]))
   expect(f.generate).toHaveBeenCalledTimes(5)
   expect(invoke.mock.calls.filter(([tool])=>tool==='edit_file')).toHaveLength(1)
-  expect(invoke).toHaveBeenCalledTimes(limit)
+  expect(invoke).toHaveBeenCalledTimes(malformed?2:limit)
  }finally{releaseResume();service.stop('owner',input.sessionId);await result;f.cleanup()}
 })
 

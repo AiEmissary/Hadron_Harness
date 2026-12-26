@@ -9,6 +9,7 @@ export const HADRON_READ_ONLY_UNFINISHED = 'Partly done — this job could only 
 export const HADRON_NEEDS_USER_PREFIX = 'Waiting for you — the agent paused because it needs something from you before it can continue.'
 export const HADRON_REQUEST_FAILED_PREFIX = 'Not finished — the model request failed before the agent could give its final answer.'
 export const HADRON_UNUSABLE_REPLY = 'Not finished — the agent twice replied in a format Hadron could not use, so Hadron stopped it. This is not something you need to fix. What it did is saved; send "continue" to retry.'
+export const HADRON_FORMAT_RECOVERY_FAILED = 'Not finished — Hadron could not recover a valid reply from Agent A. Earlier work is saved.'
 export const HADRON_TIME_LIMIT = 'Not finished — the task time limit was reached before a final answer. Saved work is available.'
 export const HADRON_JOB_TIME_LIMIT = 'Hadron’s time limit was reached.'
 export const HADRON_REQUEST_LIMIT = 'Not finished — the tool request limit was reached before a final answer. Saved work is available.'
@@ -42,7 +43,7 @@ export function hadronIncompleteMessage(outcome:HadronRunOutcome):string{
   case 'needs_user':return HADRON_NEEDS_USER_PREFIX+(detail?' It needs: '+detail:'')+' What it did so far is saved; reply in this chat to continue.'
   case 'read_only':return HADRON_READ_ONLY_UNFINISHED
   case 'request_failed':return HADRON_REQUEST_FAILED_PREFIX+(detail?' Reason: '+detail:'')+' What it did so far is saved; send "continue" to resume.'
-  case 'unusable_reply':return HADRON_UNUSABLE_REPLY
+  case 'unusable_reply':return detail ? HADRON_FORMAT_RECOVERY_FAILED : HADRON_UNUSABLE_REPLY
  }
  return HADRON_AGENT_INCOMPLETE
 }
@@ -50,7 +51,7 @@ export function hadronIncompleteMessage(outcome:HadronRunOutcome):string{
 /** Recognise a host-written unfinished-work outcome (current or legacy), never ordinary provider errors. */
 export function hadronAgentOutcomeFailure(error:string):string|undefined {
  if(!error)return undefined
- if([HADRON_AGENT_INCOMPLETE,HADRON_COMPLETION_UNCONFIRMED,HADRON_AGENT_STALLED,HADRON_READ_ONLY_UNFINISHED,HADRON_UNUSABLE_REPLY,...LEGACY_OUTCOMES].includes(error))return error
+ if([HADRON_AGENT_INCOMPLETE,HADRON_COMPLETION_UNCONFIRMED,HADRON_AGENT_STALLED,HADRON_READ_ONLY_UNFINISHED,HADRON_UNUSABLE_REPLY,HADRON_FORMAT_RECOVERY_FAILED,...LEGACY_OUTCOMES].includes(error))return error
  if(error.startsWith(HADRON_NEEDS_USER_PREFIX)||error.startsWith(HADRON_REQUEST_FAILED_PREFIX))return error
  return undefined
 }

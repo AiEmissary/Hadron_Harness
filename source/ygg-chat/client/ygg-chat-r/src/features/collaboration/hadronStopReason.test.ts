@@ -6,6 +6,8 @@ it('gives a specific reason for each Hadron outcome',()=>{
  expect(failed(HADRON_TIME_LIMIT)).toBe('time_limit')
  expect(failed(HADRON_REQUEST_LIMIT)).toBe('request_limit')
  expect(failed('',HADRON_AGENT_STALLED)).toBe('agent_stalled')
+ expect(failed('',hadronIncompleteMessage({incompleteReason:'agent_incomplete',kind:'unusable_reply',detail:'Recovery exhausted'}))).toBe('unusable_reply')
+ expect(failed('',hadronIncompleteMessage({incompleteReason:'agent_incomplete',kind:'unusable_reply'}))).toBe('unusable_reply')
  expect(failed('',hadronIncompleteMessage({incompleteReason:'agent_incomplete',kind:'needs_user',detail:'Which folder?'}))).toBe('needs_input')
  expect(failed('',hadronIncompleteMessage({incompleteReason:'agent_incomplete',kind:'read_only'}))).toBe('read_only')
  expect(failed('',hadronIncompleteMessage({incompleteReason:'agent_incomplete',kind:'request_failed',detail:'socket hang up'}))).toBe('network')

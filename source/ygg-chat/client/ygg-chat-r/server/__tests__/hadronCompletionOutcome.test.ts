@@ -154,8 +154,76 @@ it('can finish an admitted coding stage after the old 100-request ceiling',async
  expect(current.outcome?.incompleteReason).toBeUndefined()
 })
 
+it.each(['{"tool":"powershell","arguments":{"command":"discard-me','plain reply','{"answer":"no status"}','{"tool":"edit_file","arguments":[]}','<invoke name="edit_file"/>'])('recovers repeated invalid implementer replies without executing them (%s)',async invalid=>{
+ const checkpoint=vi.fn(),current=session({maxRequests:8,deadlineAt:Date.now()+300_000,onImplementationResume:checkpoint})
+ const generate=vi.fn().mockResolvedValueOnce('{"tool":"edit_file","arguments":{"path":"fixture.ts"}}')
+  .mockResolvedValueOnce(invalid).mockResolvedValueOnce(invalid).mockResolvedValueOnce(invalid)
+  .mockResolvedValueOnce('{"answer":"Verified the edit.","finished":true}')
+ expect(await runHadronToolConversation({session:current,task:'Edit fixture',signal:controller(),generate})).toBe('Verified the edit.')
+ expect(current.invoke).toHaveBeenCalledOnce()
+ expect(checkpoint).toHaveBeenCalledTimes(2)
+ expect(checkpoint).toHaveBeenCalledWith(expect.stringContaining('fixture.ts'),'reply_format')
+ expect(generate.mock.calls[2][1]).toContain('HOST PROTOCOL CORRECTION')
+ expect(generate.mock.calls[3][1]).toContain('HOST FORMAT RECOVERY')
+ expect(generate.mock.calls[4][0]).not.toContain('discard-me')
+ expect(current.outcome?.incompleteReason).toBeUndefined()
+})
+
+it('preserves receipts and stops after bounded format recovery instead of claiming success',async()=>{
+ const checkpoint=vi.fn(),current=session({maxRequests:20,deadlineAt:Date.now()+300_000,onImplementationResume:checkpoint})
+ const generate=vi.fn().mockResolvedValueOnce('{"tool":"edit_file","arguments":{}}').mockResolvedValue('{"tool":"discard-me')
+ const report=await runHadronToolConversation({session:current,task:'Edit fixture',signal:controller(),generate})
+ expect(report).toContain('fixture.ts')
+ expect(report).not.toContain('discard-me')
+ expect(current.invoke).toHaveBeenCalledOnce()
+ expect(generate).toHaveBeenCalledTimes(5)
+ expect(checkpoint).toHaveBeenCalledTimes(2)
+ expect(current.outcome).toMatchObject({incompleteReason:'agent_incomplete',kind:'unusable_reply'})
+ const failure=hadronIncompleteMessage(current.outcome!)
+ expect(failure).toContain('could not recover')
+ expect(hadronAgentOutcomeFailure(failure)).toBe(failure)
+})
+
+it('limits recovery across separate format failures even when useful work resumes between them',async()=>{
+ const checkpoint=vi.fn(),current=session({maxRequests:30,deadlineAt:Date.now()+300_000,onImplementationResume:checkpoint})
+ let calls=0
+ const generate=async()=>++calls%3===1?JSON.stringify({tool:'read_file',arguments:{path:'fixture-'+calls+'.ts'}}):'{'
+ await runHadronToolConversation({session:current,task:'Inspect fixtures',signal:controller(),generate})
+ expect(checkpoint).toHaveBeenCalledTimes(4)
+ expect(current.invoke).toHaveBeenCalledTimes(5)
+ expect(current.outcome?.kind).toBe('unusable_reply')
+})
+
+it('does not extend the deadline for a format retry',async()=>{
+ const checkpoint=vi.fn(),current=session({deadlineAt:Date.now()+30_000,onImplementationResume:checkpoint})
+ const generate=vi.fn().mockResolvedValue('{')
+ await runHadronToolConversation({session:current,task:'Verify',signal:controller(),generate})
+ expect(generate).toHaveBeenCalledOnce()
+ expect(checkpoint).not.toHaveBeenCalled()
+ expect(current.invoke).not.toHaveBeenCalled()
+ expect(current.outcome?.incompleteReason).toBeDefined()
+})
+
+it('honours Stop before sending format recovery and never executes a rejected operation',async()=>{
+ const stop=new AbortController(),current=session({deadlineAt:Date.now()+300_000,onImplementationResume:()=>stop.abort()})
+ const generate=vi.fn().mockResolvedValue('{"tool":"powershell","arguments":null}')
+ await expect(runHadronToolConversation({session:current,task:'Verify',signal:stop.signal,generate})).rejects.toThrow()
+ expect(generate).toHaveBeenCalledTimes(2)
+ expect(current.invoke).not.toHaveBeenCalled()
+})
+
+it('keeps the one request-limit continuation available after format recovery',async()=>{
+ const checkpoint=vi.fn(),current=session({maxRequests:4,deadlineAt:Date.now()+300_000,onImplementationResume:checkpoint})
+ const generate=vi.fn().mockResolvedValueOnce('{"tool":"edit_file","arguments":{}}')
+  .mockResolvedValueOnce('{').mockResolvedValueOnce('{').mockResolvedValueOnce('{')
+  .mockResolvedValueOnce('{"answer":"Edited fixture.","finished":true}')
+ expect(await runHadronToolConversation({session:current,task:'Edit fixture',signal:controller(),generate})).toBe('Edited fixture.')
+ expect(checkpoint.mock.calls.map(call=>call[1])).toEqual(['reply_format','request_limit'])
+ expect(current.invoke).toHaveBeenCalledOnce()
+})
+
 it('opens just one continuation and never executes either final-only tool request',async()=>{
- const checkpoint=vi.fn(),current=session({maxRequests:2,deadlineAt:Date.now()+300_000,onRequestLimitContinuation:checkpoint})
+ const checkpoint=vi.fn(),current=session({maxRequests:2,deadlineAt:Date.now()+300_000,onImplementationResume:checkpoint})
  const generate=vi.fn(async(raw:string)=>{
   const packet=JSON.parse(raw)
   if(packet.finalAnswerRequired)return JSON.stringify({tool:'edit_file',arguments:{path:'must-not-run.ts'}})
@@ -170,7 +238,7 @@ it('opens just one continuation and never executes either final-only tool reques
 })
 
 it('does not resume an explicitly blocked coding stage at the request limit',async()=>{
- const checkpoint=vi.fn(),current=session({maxRequests:2,deadlineAt:Date.now()+300_000,onRequestLimitContinuation:checkpoint})
+ const checkpoint=vi.fn(),current=session({maxRequests:2,deadlineAt:Date.now()+300_000,onImplementationResume:checkpoint})
  const generate=vi.fn().mockResolvedValueOnce('{"tool":"read_file","arguments":{"path":"fixture.ts"}}')
   .mockResolvedValueOnce('{"answer":"Tests require the missing fixture.","finished":false,"blocked":true,"blocker":"The fixture is unavailable."}')
  expect(await runHadronToolConversation({session:current,task:'Verify',signal:controller(),generate})).toContain('The fixture is unavailable.')
@@ -180,7 +248,7 @@ it('does not resume an explicitly blocked coding stage at the request limit',asy
 })
 
 it('honours Stop at the checkpoint before sending any continuation request',async()=>{
- const stop=new AbortController(),current=session({maxRequests:2,deadlineAt:Date.now()+300_000,onRequestLimitContinuation:()=>stop.abort()})
+ const stop=new AbortController(),current=session({maxRequests:2,deadlineAt:Date.now()+300_000,onImplementationResume:()=>stop.abort()})
  const generate=vi.fn().mockResolvedValueOnce('{"tool":"read_file","arguments":{"path":"fixture.ts"}}')
   .mockResolvedValueOnce('{"answer":"A test is still pending.","finished":false}')
  await expect(runHadronToolConversation({session:current,task:'Verify',signal:stop.signal,generate})).rejects.toThrow()

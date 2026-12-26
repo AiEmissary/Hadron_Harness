@@ -307,12 +307,15 @@ export class ProposalSessionService {
         if(!session)return undefined
         const participantDeadline=separateWindows&&!implementer?deadlineAt-IMPLEMENTATION_CONTINUATION_ALLOWANCE_MS:deadlineAt
         const scoped=withHadronToolDeadline(implementer?session:withHadronAssessment(session),participantDeadline)
-        if(implementer&&scoped.execution==='agent')scoped.onRequestLimitContinuation=text=>{
+        if(implementer&&scoped.execution==='agent')scoped.onImplementationResume=(text,reason)=>{
           authorize()
           validateAnchor()
           const active=this.active.get(input.sessionId)
           if(!active)throw Error('Collaboration session is not active')
-          active.implementationCheckpoint='Agent A resumed after reaching the tool-request limit. Saved progress at the boundary follows.\n\n'+text
+          const note = reason === 'reply_format'
+            ? 'Agent A resumed from saved work after invalid replies. Hadron discarded the rejected requests.'
+            : 'Agent A resumed after reaching the tool-request limit.'
+          active.implementationCheckpoint=note+'\n\n'+text
           this.refreshJournals(ownerId,input.sessionId)
         }
         return scoped

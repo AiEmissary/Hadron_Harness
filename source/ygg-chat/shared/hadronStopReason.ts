@@ -1,6 +1,6 @@
 import {
  HADRON_AGENT_INCOMPLETE,HADRON_AGENT_STALLED,HADRON_COMPLETION_UNCONFIRMED,HADRON_CONTEXT_LIMIT,HADRON_JOB_TIME_LIMIT,HADRON_LEGACY_AGENT_INCOMPLETE,
- HADRON_NEEDS_USER_PREFIX,HADRON_READ_ONLY_UNFINISHED,HADRON_REQUEST_FAILED_PREFIX,HADRON_REQUEST_LIMIT,HADRON_TIME_LIMIT,HADRON_UNUSABLE_REPLY,isHadronIncompleteRecord,
+ HADRON_NEEDS_USER_PREFIX,HADRON_READ_ONLY_UNFINISHED,HADRON_REQUEST_FAILED_PREFIX,HADRON_REQUEST_LIMIT,HADRON_TIME_LIMIT,HADRON_UNUSABLE_REPLY,HADRON_FORMAT_RECOVERY_FAILED,isHadronIncompleteRecord,
 } from './hadronWorkOutcome.js'
 
 /** Why a reply ended without finishing. One fixed list so the chat label, the notification and the spoken alert always agree. */
@@ -68,7 +68,7 @@ export function hadronStopReason(input:HadronStopInput):HadronStopReason|undefin
  if(text.startsWith('Work stopped at the request or context limit')||text.startsWith('### Partial research — limit reached'))return 'limit_reached'
  if(has(HADRON_CONTEXT_LIMIT))return 'context_limit'
  if(has(HADRON_COMPLETION_UNCONFIRMED))return 'completion_unconfirmed'
- if(has(HADRON_UNUSABLE_REPLY))return 'unusable_reply'
+ if(has(HADRON_UNUSABLE_REPLY)||has(HADRON_FORMAT_RECOVERY_FAILED))return 'unusable_reply'
  if(has(HADRON_AGENT_STALLED))return 'agent_stalled'
  if(has(HADRON_READ_ONLY_UNFINISHED))return 'read_only'
  if(has(HADRON_AGENT_INCOMPLETE)||has(HADRON_LEGACY_AGENT_INCOMPLETE)||has('Partly done'))return 'agent_incomplete'
