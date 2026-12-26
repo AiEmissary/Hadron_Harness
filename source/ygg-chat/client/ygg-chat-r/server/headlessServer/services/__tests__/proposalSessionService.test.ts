@@ -77,7 +77,7 @@ it('explains a saved historical host timeout in participant feedback without rep
  }finally{f.service.stop('owner',f.input.sessionId);f.close()}
 })
 
-it.each(['stream_ended','invalid_stream','frame_limit','text_limit','context_limit','usage_limit','provider_output_limit','provider_failed','provider_incomplete','empty_answer','network'] as const)('keeps the specific ChatGPT %s reason in saved shared-task feedback',async reason=>{
+it.each(['stream_ended','invalid_stream','frame_limit','text_limit','context_limit','usage_limit','provider_output_limit','provider_failed','provider_incomplete','empty_answer','network','connection_check','sign_in_required','preparation_failed'] as const)('keeps the specific ChatGPT %s reason in saved shared-task feedback',async reason=>{
  const f=fixture();f.generate.mockRejectedValueOnce(new Error(CODEX_FAILURE_REASONS[reason]+' No automatic retry was made.'))
  try{
   expect((await observe(f.service.start('owner',f.input))).error).toBeTruthy()

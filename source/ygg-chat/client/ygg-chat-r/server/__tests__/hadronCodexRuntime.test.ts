@@ -262,6 +262,36 @@ function streamJobFixture(events:unknown[],exitCode=0){
  return{runtime,run,forward,diagnostic,input:{requestPolicy:'single_attempt' as const,modelName:'fixture-model',history:[],userContent:'Synthetic task'}}
 }
 
+it('shares a temporarily unavailable status check and its retry before sending one request per agent', async () => {
+ const completed={type:'response.completed',response:{status:'completed',output:[{type:'message',content:[{type:'output_text',text:'Synthetic reply'}]}]}}
+ const f=streamJobFixture([completed]),run=f.run.getMockImplementation()!
+ let statusChecks=0
+ f.run.mockImplementation(async(args,options)=>{
+  if(args[0]==='login'&&++statusChecks===1)return{code:null,text:'',category:'timeout'}
+  return run(args,options)
+ })
+ try{
+  await expect(Promise.all([f.runtime.generate(f.input),f.runtime.generate({...f.input,userContent:'Second agent'})])).resolves.toEqual([{content:'Synthetic reply'},{content:'Synthetic reply'}])
+  expect(statusChecks).toBe(2)
+  expect(f.run.mock.calls.filter(([args])=>args[0]==='--version')).toHaveLength(2)
+  expect(f.forward).toHaveBeenCalledTimes(2)
+  expect(f.diagnostic.mock.calls.map(([item])=>item.requests)).toEqual([1,1])
+ }finally{await f.runtime.shutdown()}
+})
+
+it.each(['timeout','signed_out'] as const)('reports a pre-request %s without sending a model request',async reason=>{
+ const f=streamJobFixture([]),run=f.run.getMockImplementation()!
+ f.run.mockImplementation((args,options)=>args[0]==='login'?Promise.resolve(reason==='timeout'?{code:null,text:'',category:'timeout'}:{code:1,text:'Not logged in'}):run(args,options))
+ const category=reason==='timeout'?'connection_check':'sign_in_required'
+ try{
+  await expect(f.runtime.generate(f.input)).rejects.toThrow(CODEX_FAILURE_REASONS[category])
+  expect(f.run.mock.calls.filter(([args])=>args[0]==='login')).toHaveLength(reason==='timeout'?2:1)
+  expect(f.run.mock.calls.some(([args])=>args[0]==='exec')).toBe(false)
+  expect(f.forward).not.toHaveBeenCalled()
+  expect(f.diagnostic).toHaveBeenCalledWith(expect.objectContaining({category,stage:'preparing',requests:0}))
+ }finally{await f.runtime.shutdown()}
+})
+
 it('recovers a dropped model request in a continued tool job without repeating the previous tool',async()=>{
  const complete=(text:string)=>({type:'response.completed',response:{status:'completed',output:[{type:'message',content:[{type:'output_text',text}]}]}})
  const f=streamJobFixture([complete('{"answer":"The continued work is complete.","finished":true}')])

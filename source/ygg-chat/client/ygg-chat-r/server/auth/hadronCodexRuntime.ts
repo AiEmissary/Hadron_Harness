@@ -26,6 +26,9 @@ export const CODEX_FAILURE_REASONS = Object.freeze({
  cancelled:'The ChatGPT request was stopped before it finished.',
  output_limit:'ChatGPT returned more output than this request allows.',
  connection:'The ChatGPT connection changed during this request.',
+ connection_check:'Hadron could not verify the ChatGPT connection before sending this request. Check ChatGPT in Connections and try again.',
+ sign_in_required:'Hadron needs a ChatGPT subscription sign-in before it can send this request.',
+ preparation_failed:'Hadron could not prepare this ChatGPT request. No model request was sent.',
  incomplete:'ChatGPT ended its response before a complete answer was received.',
  stream_ended:'The ChatGPT response stream closed before its completion message arrived.',
  invalid_stream:'Hadron could not read the ChatGPT response stream correctly.',
@@ -74,6 +77,7 @@ export function parseCodexDevicePrompt(text: string): { verificationUri: string;
 }
 type Capture = OwnedProcessCapture
 type RunOptions = OwnedProcessCaptureOptions
+type ConnectionStatus = Pick<HadronCodexStatus, 'installed' | 'connected' | 'reason'>
 
 /** Official CLI owns auth and OS-keyring storage, scoped by Hadron's own CODEX_HOME.
  * No Graviton/global credential imports, PATH binary lookup, or raw CLI logs in IPC.
@@ -102,6 +106,7 @@ export class HadronCodexRuntime {
   readonly allowedModels = new Set<string>()
   private modelChoices: Array<{ id: string; label: string }> = []
   private modelPending?: Promise<Array<{ id: string; label: string }>>
+  private statusPending?: { epoch: number; result: Promise<ConnectionStatus> }
   get generation() { return this.epoch }
   constructor(private readonly options: { runtimeDirectory: string; profileDirectory: string; nativeHostDirectory?:string;
     openBrowser(url: string): Promise<unknown>; onChanged?(): void;
@@ -155,20 +160,35 @@ export class HadronCodexRuntime {
     }
     return consume(spawn(binary,args,{cwd:this.workingDirectory,env:this.environment,windowsHide:true,shell:false,stdio:'pipe'}))
   }
+  private async readConnectionStatus(): Promise<ConnectionStatus> {
+    try { if (!this.options.run) this.binary() }
+    catch { return { installed: false, connected: false, reason: 'not_installed' } }
+    const unavailable = { installed: true, connected: false, reason: 'status_unavailable' as const }
+    try {
+      const version = await this.capture(['--version'], { timeout: 10000 })
+      if (version.code === null) return unavailable
+      if (version.code !== 0 || !version.text.split(/\r?\n/).includes(`codex-cli ${HADRON_CODEX_VERSION}`)) return { installed: false, connected: false, reason: 'not_installed' }
+      const result = await this.capture(['login', 'status'], { timeout: 10000 })
+      if (result.code === null) return unavailable
+      const connected = result.code === 0 && /Logged in using ChatGPT/i.test(result.text)
+      return { installed: true, connected, reason: connected ? 'ready' : /API key/i.test(result.text) ? 'different_auth_method' :
+        /Not logged in/i.test(result.text) ? 'signed_out' : 'status_unavailable' }
+    } catch { return unavailable }
+  }
   async status(): Promise<HadronCodexStatus> {
-    const state = { loginState: this.login ? 'running' as const : this.failed ? 'failed' as const : 'idle' as const,
+    const epoch = this.epoch
+    if (this.statusPending?.epoch !== epoch) {
+      const result = this.readConnectionStatus().finally(() => {
+        if (this.statusPending?.result === result) this.statusPending = undefined
+      })
+      this.statusPending = { epoch, result }
+    }
+    const connection = await this.statusPending.result
+    return { ...(epoch === this.epoch ? connection : { installed: connection.installed, connected: false, reason: 'status_unavailable' as const }),
+      loginState: this.login ? 'running' : this.failed ? 'failed' : 'idle',
       ...((this.login || this.failed) && this.loginMethod ? { loginMethod: this.loginMethod } : {}),
       ...(this.login && this.loginMethod === 'browser' ? { browserReady: !!this.browserSignInUrl } : {}),
       ...(this.login && this.device ? { device: this.device } : {}) }
-    try {
-      if (!this.options.run) this.binary()
-      const version = await this.capture(['--version'], { timeout: 10000 })
-      if (version.code !== 0 || !version.text.split(/\r?\n/).includes(`codex-cli ${HADRON_CODEX_VERSION}`)) return { installed: false, connected: false, reason: 'not_installed', ...state }
-      const result = await this.capture(['login', 'status'], { timeout: 10000 })
-      const connected = result.code === 0 && /Logged in using ChatGPT/i.test(result.text)
-      return { installed: true, connected, reason: connected ? 'ready' : /API key/i.test(result.text) ? 'different_auth_method' :
-        /Not logged in/i.test(result.text) ? 'signed_out' : 'status_unavailable', ...state }
-    } catch { return { installed: false, connected: false, reason: 'not_installed', ...state } }
   }
   startSignIn(method: HadronCodexSignInMethod = 'browser'): void {
     if (method !== 'browser' && method !== 'device') throw new Error('Unknown Codex sign-in method')
@@ -392,6 +412,7 @@ export class HadronCodexRuntime {
     const signal = AbortSignal.any([controller.signal, deadline, ...(input.signal ? [input.signal] : [])])
     let guard: Awaited<ReturnType<typeof startCodexRequestGuard>> | undefined
     let captureResult:Capture|undefined,lastProgress=0
+    let preparationFailure: 'connection_check' | 'sign_in_required' | 'configuration' | undefined
     const startedAt=Date.now()
     const record=(category:string)=>{
       const result=guard?.result()
@@ -404,7 +425,15 @@ export class HadronCodexRuntime {
         lastItem:result?.lastItem,outputChars:result?.outputChars,transportCode:result?.transportCode,upstreamStatus:result?.upstreamStatus})}catch{}
     }
     try {
-      if (!(await this.status()).connected || epoch !== this.epoch) throw new Error('ChatGPT connection changed')
+      let status = await this.status()
+      signal.throwIfAborted()
+      if (status.reason === 'status_unavailable' && epoch === this.epoch) status = await this.status()
+      signal.throwIfAborted()
+      if (epoch !== this.epoch) throw new Error('ChatGPT connection changed')
+      if (!status.connected) {
+        preparationFailure = status.reason === 'status_unavailable' ? 'connection_check' : status.reason === 'not_installed' ? 'configuration' : 'sign_in_required'
+        throw new Error('ChatGPT connection could not be verified')
+      }
       guard = await startCodexRequestGuard({ model: input.modelName, instructions: input.systemPrompt ?? '', messages, images:input.images,
         webSearch,
         signal, onViolation: () => controller.abort(), fetch: this.options.fetch,
@@ -426,7 +455,7 @@ export class HadronCodexRuntime {
       const rejected=guard?.result(),stage=rejected?.stage
       if(webSearch&&stage?.startsWith('search_receipt_missing')){record('search_receipt_missing');throw Error('ChatGPT did not execute web search with this model. Select a search-capable model and try again.')}
       if(rejected?.requests===1&&!rejected.completed&&!rejected.text&&(stage==='upstream_http_503'||stage==='upstream_http_429')){record(stage);throw new Error(`Hadron ChatGPT temporarily unavailable [${stage}]`)}
-      const reason=deadline.aborted||captureResult?.category==='timeout'?'timeout':captureResult?.category==='output_limit'?'output_limit':input.signal?.aborted||this.closing?'cancelled':epoch!==this.epoch?'connection':stage==='upstream_http_429'?'rate_limit':stage==='upstream_http_503'?'temporarily_unavailable':rejected?.failure??(captureResult?.category==='configuration'?'configuration':captureResult&&captureResult.code!==0?'worker':'incomplete')
+      const reason=deadline.aborted||captureResult?.category==='timeout'?'timeout':captureResult?.category==='output_limit'?'output_limit':input.signal?.aborted||this.closing?'cancelled':epoch!==this.epoch?'connection':stage==='upstream_http_429'?'rate_limit':stage==='upstream_http_503'?'temporarily_unavailable':preparationFailure??rejected?.failure??(captureResult?.category==='configuration'?'configuration':!rejected?.requests?'preparation_failed':captureResult&&captureResult.code!==0?'worker':'incomplete')
       record(reason)
       // With no response data, the broker can retry this model step with a
       // fresh worker. Its existing budget and tool receipts remain in force.
